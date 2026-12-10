@@ -6,6 +6,7 @@
 #include "Cpuid.h"
 #include "DeviceDriver.h"
 #include "DriversTest.h"
+#include "FileSystemTest.h"
 #include "Gdt.h"
 #include "Idt.h"
 #include "KernelHeap.h"
@@ -152,8 +153,9 @@ void kernel_main(const BootInformation *boot_info) {
     driver_registry_log_summary();
 
     drivers_run_self_tests();
+    filesystem_run_self_tests();
 
-    serial_write_line("[DOS] Milestone 7 Basic Device Drivers Initialized");
+    serial_write_line("[DOS] Milestone 8 Storage And Durgonix File System (DFS V1) Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

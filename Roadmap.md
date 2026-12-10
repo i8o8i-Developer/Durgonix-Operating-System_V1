@@ -14,8 +14,8 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 | 5 | Kernel Heap And Core Runtime | Completed | Freestanding String/Memory Utilities, Coalescing `16`-Byte Aligned Heap (`kmalloc`/`kcalloc`/`krealloc`/`kfree`), Expansion, And Boundary Tests Verified In QEMU |
 | 6 | Timer And Scheduling | Completed | `8259` PIC Remap (`32..47`), `100 Hz` PIT Monotonic Timer, Assembly Context Switch, Preemptive Round-Robin Scheduler, And Multi-Thread Tests Verified In QEMU |
 | 7 | Basic Device Drivers | Completed | Driver Registry, Serial, PIT Timer, PS/2 Keyboard, PCI Enumeration, And Q35 AHCI SATA Block Driver Verified In QEMU |
-| 8 | Storage And Filesystem | Next | Virtual Filesystem (VFS) And Custom From-Scratch Durgonix File System (`DFS V1`) |
-| 9 | User Mode And System Calls | Pending | Ring 3 Transition, Syscall ABI, ELF Loader |
+| 8 | Storage And Filesystem | Completed | VFS Abstraction, Custom From-Scratch Durgonix File System (`DFS V1`), Host `MakeDfsImage`, Read-Only + Read-Write + Persistence Verified In QEMU |
+| 9 | User Mode And System Calls | Next | Ring 3 Transition, Syscall ABI, ELF Loader, And Process Isolation |
 | 10 | User-Space Runtime And Shell | Pending | User C Runtime And Interactive Shell |
 | 11 | Networking And Advanced Drivers | Pending | Network Device Driver, Ethernet, IP, UDP/TCP |
 | 12 | Graphics And Desktop | Pending | Framebuffer Primitives, Input Events, Window Manager |
@@ -23,7 +23,8 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 
 ## Next Immediate Tasks
 
-1. Begin **Milestone 8 — Storage And Filesystem (`DFS V1`)**:
-   - Design And Document Our Own Clean, From-Scratch Filesystem Format: **Durgonix File System (`DFS V1`)** (Magic Header, Superblock, Block Allocation Bitmap, Simple Flat/Hierarchical Inode Table, Readable Directory Entries, And Checksum Integrity).
-   - Design And Implement A Clean Virtual Filesystem (`VFS`) Interface (`vfs_mount`, `vfs_open`, `vfs_read`, `vfs_write`, `vfs_close`, `vfs_list_directory`, `vfs_create`, `vfs_remove`).
-   - Implement `DFS V1` Read-Only Mounting And File/Directory Lookup First, Verify Against Disposable QEMU Disk Images, And Then Enable Verified File Creation, Write, And Removal Operations.
+1. Begin **Milestone 9 — User Mode And System Calls**:
+   - Define The User/Kernel Boundary (`RSP0` In `TSS`, `SYSCALL`/`SYSRET` MSR Setup Or `int 0x80`, And User Page Permissions).
+   - Define A Versioned System Call ABI (`SYS_WRITE`, `SYS_EXIT`, `SYS_READ`, `SYS_GETPID`, `SYS_OPEN`, `SYS_CLOSE`).
+   - Validate All User-Space Pointers And Lengths Before Dereferencing In Kernel Mode.
+   - Implement A Minimal ELF64 User Program Loader Backed By `VFS`/`DFS V1` Or Embedded Test Image And Verify Ring 3 Execution + Fault Isolation In QEMU.

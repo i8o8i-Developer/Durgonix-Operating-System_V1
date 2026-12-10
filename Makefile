@@ -16,10 +16,11 @@ ISO_ROOT    := $(BUILD_DIR)/IsoRoot
 LIMINE_DIR  := $(BUILD_DIR)/Limine
 LIMINE_CLI  := $(LIMINE_DIR)/limine
 
-KERNEL_ELF  := $(BUILD_DIR)/Kernel.elf
-ISO_IMAGE   := $(BUILD_DIR)/DOSV1.iso
-TEST_DISK   := $(BUILD_DIR)/TestDisk.img
-LINKER_LD   := Kernel/Linker.ld
+KERNEL_ELF    := $(BUILD_DIR)/Kernel.elf
+ISO_IMAGE     := $(BUILD_DIR)/DOSV1.iso
+TEST_DISK     := $(BUILD_DIR)/TestDisk.img
+MAKE_DFS_TOOL := $(BUILD_DIR)/MakeDfsImage
+LINKER_LD     := Kernel/Linker.ld
 
 C_SOURCES := \
 	Kernel/Architecture/X86_64/Boot/LimineAdapter.c \
@@ -39,6 +40,9 @@ C_SOURCES := \
 	Kernel/Drivers/Storage/AhciStorage.c \
 	Kernel/Drivers/Storage/BlockDevice.c \
 	Kernel/Drivers/Timer/PitTimer.c \
+	Kernel/FileSystem/DfsFileSystem.c \
+	Kernel/FileSystem/FileSystemTest.c \
+	Kernel/FileSystem/Vfs.c \
 	Kernel/MemoryManagement/KernelHeap.c \
 	Kernel/MemoryManagement/KernelHeapTest.c \
 	Kernel/MemoryManagement/PhysicalMemoryManager.c \
@@ -159,10 +163,13 @@ $(ISO_IMAGE): $(KERNEL_ELF) $(LIMINE_CLI) Boot/Limine/limine.conf
 	$(LIMINE_CLI) bios-install $(ISO_IMAGE)
 	@echo "[DOS BUILD] Created Bootable Image: $@"
 
-$(TEST_DISK):
+$(MAKE_DFS_TOOL): Tools/MakeDfsImage.c Kernel/Include/DfsFormat.h
 	@mkdir -p $(BUILD_DIR)
-	dd if=/dev/zero of=$(TEST_DISK) bs=1048576 count=16 status=none
-	@echo "[DOS BUILD] Created Disposable Test Disk: $@"
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
+
+$(TEST_DISK): $(MAKE_DFS_TOOL)
+	@mkdir -p $(BUILD_DIR)
+	$(MAKE_DFS_TOOL) $(TEST_DISK)
 
 run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
@@ -170,10 +177,11 @@ run: $(ISO_IMAGE) $(TEST_DISK)
 debug: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
 
-test: $(ISO_IMAGE) $(TEST_DISK)
+test: $(ISO_IMAGE) $(MAKE_DFS_TOOL)
+	@$(MAKE_DFS_TOOL) $(TEST_DISK)
 	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Capturing COM1 Serial Log..."
 	@rm -f $(BUILD_DIR)/SerialBoot.log
-	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialBoot.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
+	@DOS_QEMU_TIMEOUT=14s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialBoot.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
 	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty Or Missing Serial Log" && exit 1)
 	@grep -q "DOS - DURGONIX OPERATING SYSTEM" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DOS Banner" && exit 1)
 	@grep -q "\[DOS\] Kernel Entry Reached" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Kernel Entry Marker" && exit 1)
@@ -194,9 +202,12 @@ test: $(ISO_IMAGE) $(TEST_DISK)
 	@grep -q "\[DOS PCI\] Enumerated Devices:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PCI Enumeration Marker" && exit 1)
 	@grep -q "\[DOS AHCI\]" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing AHCI Block Marker" && exit 1)
 	@grep -q "\[DOS DRIVERS TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Drivers Self-Test Pass Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 7 Basic Device Drivers Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 7 Marker" && exit 1)
+	@grep -q "\[DOS VFS\] Mounted Root Filesystem:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing VFS Mount Marker" && exit 1)
+	@grep -q "\[DOS DFS TEST\] PASS: Read-Only" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DFS Read-Only Test Marker" && exit 1)
+	@grep -q "\[DOS DFS TEST\] PASS: Read-Write" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DFS Read-Write Test Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 8 Storage And Durgonix File System (DFS V1) Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 8 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 7 Serial Boot And All Driver Tests Verified."
+	@echo "[DOS TEST] PASS: Milestone 8 Serial Boot, Drivers, VFS, And DFS V1 Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
 test-exception:
@@ -233,7 +244,7 @@ test-pagefault:
 	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(MAKE_DFS_TOOL) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 	rm -rf $(LIMINE_DIR)

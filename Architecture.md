@@ -4,7 +4,7 @@
 
 **DOS — Durgonix Operating System V1** Is A Monolithic `x86_64` Kernel Designed With Strict Separation Between Architecture-Specific Code, Bootloader Protocol Adapters, Hardware Drivers, And Architecture-Neutral Kernel Logic.
 
-## Current Layered Architecture (Milestone 7)
+## Current Layered Architecture (Milestone 8)
 
 ```text
 +-------------------------------------------------------+
@@ -38,6 +38,12 @@
 +-------------------------------------------------------+
 |  Process & Device Drivers (Scheduler + Registry +     |
 |    Serial + PIT Timer + PS/2 Keyboard + PCI + AHCI)   |
++-------------------------------------------------------+
+                           |
+                           v
++-------------------------------------------------------+
+|  Storage & Filesystem (Kernel/FileSystem/:            |
+|    Virtual Filesystem (VFS) + Durgonix FS (DFS V1))   |
 +-------------------------------------------------------+
                            |
                            v
