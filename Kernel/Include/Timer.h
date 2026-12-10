@@ -1,12 +1,15 @@
 #ifndef DOS_KERNEL_TIMER_H
 #define DOS_KERNEL_TIMER_H
 
+#include "DeviceDriver.h"
+
 #include <stdint.h>
 
 #define TIMER_FREQUENCY_HZ 100U
 
 typedef void (*TimerTickCallback)(uint64_t current_ticks);
 
+DriverStatus timer_driver_init(uint32_t frequency_hz);
 void timer_initialize(uint32_t frequency_hz);
 uint64_t timer_get_ticks(void);
 uint64_t timer_get_uptime_ms(void);

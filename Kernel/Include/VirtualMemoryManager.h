@@ -37,5 +37,6 @@ bool vmm_translate(const AddressSpace *space,
                    uint64_t *out_physical_address,
                    uint64_t *out_raw_pte);
 bool vmm_is_nx_enabled(void);
+uint64_t vmm_get_hhdm_offset(void);
 
 #endif

@@ -18,6 +18,7 @@ LIMINE_CLI  := $(LIMINE_DIR)/limine
 
 KERNEL_ELF  := $(BUILD_DIR)/Kernel.elf
 ISO_IMAGE   := $(BUILD_DIR)/DOSV1.iso
+TEST_DISK   := $(BUILD_DIR)/TestDisk.img
 LINKER_LD   := Kernel/Linker.ld
 
 C_SOURCES := \
@@ -30,7 +31,13 @@ C_SOURCES := \
 	Kernel/Core/FreestandingRuntime.c \
 	Kernel/Core/KernelMain.c \
 	Kernel/Core/Panic.c \
+	Kernel/Drivers/Bus/Pci.c \
+	Kernel/Drivers/DeviceDriver.c \
+	Kernel/Drivers/DriversTest.c \
+	Kernel/Drivers/Input/Ps2Keyboard.c \
 	Kernel/Drivers/Serial/Serial.c \
+	Kernel/Drivers/Storage/AhciStorage.c \
+	Kernel/Drivers/Storage/BlockDevice.c \
 	Kernel/Drivers/Timer/PitTimer.c \
 	Kernel/MemoryManagement/KernelHeap.c \
 	Kernel/MemoryManagement/KernelHeapTest.c \
@@ -152,13 +159,18 @@ $(ISO_IMAGE): $(KERNEL_ELF) $(LIMINE_CLI) Boot/Limine/limine.conf
 	$(LIMINE_CLI) bios-install $(ISO_IMAGE)
 	@echo "[DOS BUILD] Created Bootable Image: $@"
 
-run: $(ISO_IMAGE)
+$(TEST_DISK):
+	@mkdir -p $(BUILD_DIR)
+	dd if=/dev/zero of=$(TEST_DISK) bs=1048576 count=16 status=none
+	@echo "[DOS BUILD] Created Disposable Test Disk: $@"
+
+run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
 
-debug: $(ISO_IMAGE)
+debug: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
 
-test: $(ISO_IMAGE)
+test: $(ISO_IMAGE) $(TEST_DISK)
 	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Capturing COM1 Serial Log..."
 	@rm -f $(BUILD_DIR)/SerialBoot.log
 	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialBoot.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
@@ -179,9 +191,12 @@ test: $(ISO_IMAGE)
 	@grep -q "\[DOS TIMER\] PIT Configured" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PIT Timer Marker" && exit 1)
 	@grep -q "\[DOS SCHED\] Preemptive Round-Robin Scheduler Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Scheduler Init Marker" && exit 1)
 	@grep -q "\[DOS SCHED TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Scheduler Self-Test Pass Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 6 Timer And Scheduling Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 6 Marker" && exit 1)
+	@grep -q "\[DOS PCI\] Enumerated Devices:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PCI Enumeration Marker" && exit 1)
+	@grep -q "\[DOS AHCI\]" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing AHCI Block Marker" && exit 1)
+	@grep -q "\[DOS DRIVERS TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Drivers Self-Test Pass Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 7 Basic Device Drivers Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 7 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 6 Serial Boot, PMM, VMM, Heap, Timer, And Scheduler Verified."
+	@echo "[DOS TEST] PASS: Milestone 7 Serial Boot And All Driver Tests Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
 test-exception:
@@ -198,7 +213,7 @@ test-exception:
 	@echo "[DOS TEST] PASS: Deliberate #UD Exception Produced Diagnostics And Halted."
 	@cat $(BUILD_DIR)/SerialException.log
 	@$(MAKE) clean
-	@$(MAKE) $(ISO_IMAGE)
+	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 test-pagefault:
 	@echo "[DOS TEST] Building Page-Fault Injection Kernel (#PF)..."
@@ -215,10 +230,10 @@ test-pagefault:
 	@echo "[DOS TEST] PASS: Deliberate #PF Produced CR2 Diagnostics And Halted."
 	@cat $(BUILD_DIR)/SerialPageFault.log
 	@$(MAKE) clean
-	@$(MAKE) $(ISO_IMAGE)
+	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 	rm -rf $(LIMINE_DIR)

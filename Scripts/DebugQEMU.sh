@@ -30,6 +30,15 @@ if [ -z "${OVMF_CODE}" ]; then
     exit 1
 fi
 
+DISK_IMAGE="${DOS_DISK_IMAGE:-Build/TestDisk.img}"
+DISK_ARGS=()
+if [ -f "${DISK_IMAGE}" ]; then
+    DISK_ARGS=(
+        -drive "file=${DISK_IMAGE},format=raw,if=none,id=dosdisk"
+        -device "ide-hd,drive=dosdisk,bus=ide.0"
+    )
+fi
+
 echo "[DOS DEBUG] Starting QEMU Paused With GDB Stub On localhost:1234"
 echo "[DOS DEBUG] In Another Terminal, Run: gdb -x .gdbinit Build/Kernel.elf"
 
@@ -39,6 +48,7 @@ exec qemu-system-x86_64 \
     -m 256M \
     -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}" \
     -cdrom "${ISO_IMAGE}" \
+    "${DISK_ARGS[@]}" \
     -display none \
     -serial stdio \
     -no-reboot \

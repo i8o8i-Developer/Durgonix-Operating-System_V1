@@ -30,6 +30,8 @@ if [ -z "${OVMF_CODE}" ]; then
     exit 1
 fi
 
+DISK_IMAGE="${DOS_DISK_IMAGE:-Build/TestDisk.img}"
+
 QEMU_ARGS=(
     -machine q35
     -cpu qemu64
@@ -40,6 +42,13 @@ QEMU_ARGS=(
     -no-reboot
     -no-shutdown
 )
+
+if [ -f "${DISK_IMAGE}" ]; then
+    QEMU_ARGS+=(
+        -drive "file=${DISK_IMAGE},format=raw,if=none,id=dosdisk"
+        -device "ide-hd,drive=dosdisk,bus=ide.0"
+    )
+fi
 
 if [ -n "${DOS_SERIAL_LOG:-}" ]; then
     QEMU_ARGS+=(-serial "file:${DOS_SERIAL_LOG}")

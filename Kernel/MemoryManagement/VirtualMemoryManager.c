@@ -405,3 +405,7 @@ bool vmm_translate(const AddressSpace *space,
 bool vmm_is_nx_enabled(void) {
     return g_nx_enabled;
 }
+
+uint64_t vmm_get_hhdm_offset(void) {
+    return g_hhdm_offset;
+}

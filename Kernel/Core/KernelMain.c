@@ -1,12 +1,18 @@
+#include "AhciStorage.h"
 #include "ArchTypes.h"
+#include "BlockDevice.h"
 #include "BootInfo.h"
 #include "CpuControl.h"
 #include "Cpuid.h"
+#include "DeviceDriver.h"
+#include "DriversTest.h"
 #include "Gdt.h"
 #include "Idt.h"
 #include "KernelHeap.h"
 #include "KernelHeapTest.h"
+#include "Keyboard.h"
 #include "Panic.h"
+#include "Pci.h"
 #include "PhysicalMemoryManager.h"
 #include "PhysicalMemoryTest.h"
 #include "Pic.h"
@@ -119,14 +125,6 @@ void kernel_main(const BootInformation *boot_info) {
     vmm_initialize(boot_info);
     vmm_run_self_tests();
 
-    heap_initialize();
-    heap_run_self_tests();
-    heap_log_statistics();
-
-    timer_initialize(TIMER_FREQUENCY_HZ);
-    scheduler_initialize();
-    scheduler_run_self_tests();
-
 #ifdef DOS_TEST_FAULT_PF
     serial_write_line("[DOS TEST] Triggering Deliberate #PF Exception...");
     volatile uint64_t *unmapped_ptr = (volatile uint64_t *)0x0000000060000000ULL;
@@ -134,7 +132,28 @@ void kernel_main(const BootInformation *boot_info) {
     serial_write_line("[DOS TEST] ERROR: Execution Continued After #PF");
 #endif
 
-    serial_write_line("[DOS] Milestone 6 Timer And Scheduling Initialized");
+    heap_initialize();
+    heap_run_self_tests();
+    heap_log_statistics();
+
+    driver_registry_initialize();
+    (void)serial_driver_init();
+
+    timer_initialize(TIMER_FREQUENCY_HZ);
+    scheduler_initialize();
+    scheduler_run_self_tests();
+
+    (void)keyboard_driver_init();
+    (void)pci_driver_init();
+    pci_log_devices();
+
+    block_device_registry_init();
+    (void)ahci_driver_init();
+    driver_registry_log_summary();
+
+    drivers_run_self_tests();
+
+    serial_write_line("[DOS] Milestone 7 Basic Device Drivers Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

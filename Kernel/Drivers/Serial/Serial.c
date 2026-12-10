@@ -15,6 +15,7 @@
 #define UART_FCR_ENABLE_CLEAR_14B     0xC7U
 #define UART_MCR_DTR_RTS_OUT2         0x0BU
 #define UART_MCR_LOOPBACK_TEST        0x1EU
+#define UART_LSR_DATA_READY           0x01U
 #define UART_LSR_TX_EMPTY             0x20U
 
 #define SERIAL_LOOPBACK_PROBE_BYTE    0xAEU
@@ -57,8 +58,29 @@ bool serial_initialize(void) {
     return loopback_ok;
 }
 
+DriverStatus serial_driver_init(void) {
+    bool loopback_ok = serial_initialize();
+    DriverStatus status = loopback_ok ? DRIVER_STATUS_OK : DRIVER_STATUS_INIT_FAILED;
+    driver_registry_record("COM1 UART",
+                           "Serial",
+                           status,
+                           loopback_ok ? "115200 8N1 Loopback OK" : "Loopback Verification Failed");
+    return status;
+}
+
 bool serial_is_initialized(void) {
     return g_serial_ready;
+}
+
+bool serial_try_read_char(char *out_char) {
+    if (!g_serial_ready || out_char == NULL) {
+        return false;
+    }
+    if ((port_in_u8(UART_LINE_STATUS_REG(COM1_BASE_PORT)) & UART_LSR_DATA_READY) == 0U) {
+        return false;
+    }
+    *out_char = (char)port_in_u8(UART_DATA_REG(COM1_BASE_PORT));
+    return true;
 }
 
 void serial_write_char(char character) {
