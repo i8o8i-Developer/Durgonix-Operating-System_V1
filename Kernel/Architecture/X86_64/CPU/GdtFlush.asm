@@ -21,7 +21,7 @@ gdt_flush:
     mov gs, ax
     mov ss, ax
 
-    ; Immediate far jumps do not exist in 64-bit mode; reload CS via far return.
+    ; Immediate Far Jumps Do Not Exist In 64-Bit Mode; Reload CS Via Far Return.
     movzx rsi, si
     push rsi
     lea rax, [rel .reload_cs]

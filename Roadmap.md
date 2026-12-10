@@ -9,12 +9,12 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 | 0 | Environment Verification | Completed | WSL2 `Ubuntu-24.04` Toolchain Installed, Verified, And Recorded In `Documentation/DevelopmentEnvironment.md` |
 | 1 | Bootable Kernel Skeleton | Completed | Verified Clean Build (`Build/DOSV1.iso`), QEMU OVMF UEFI Serial Boot Banner, And GDB Breakpoints (`kernel_entry`, `kernel_main`) |
 | 2 | CPU And Architecture Foundations | Completed | GDT, 64-Bit TSS (`IST1`), `256`-Entry IDT, CPUID Detection, And Exception Diagnostics Verified In QEMU (`make test` + `make test-exception`) |
-| 3 | Physical Memory Management | Next | Bootloader Memory Map Parsing And Page Frame Allocator |
-| 4 | Virtual Memory | Pending | 4-Level Paging, Map/Unmap, Page Fault Diagnostics |
+| 3 | Physical Memory Management | Completed | Full Memory Map Parsing, Safe Region Reservation, `4 KiB` Frame Bitmap Allocator, And Boundary/Exhaustion Tests Verified In QEMU |
+| 4 | Virtual Memory | Next | 4-Level Paging, Map/Unmap, Page Fault Diagnostics |
 | 5 | Kernel Heap And Core Runtime | Pending | Freestanding Utilities And Kernel Heap Allocator |
 | 6 | Timer And Scheduling | Pending | Monotonic Tick Source, Kernel Threads, Context Switching |
 | 7 | Basic Device Drivers | Pending | Timer, Keyboard, PCI Enumeration, Block Access |
-| 8 | Storage And Filesystem | Pending | Block Interface And Virtual Filesystem |
+| 8 | Storage And Filesystem | Pending | Block Interface, VFS, And Custom From-Scratch Durgonix File System (`DFS V1`) |
 | 9 | User Mode And System Calls | Pending | Ring 3 Transition, Syscall ABI, ELF Loader |
 | 10 | User-Space Runtime And Shell | Pending | User C Runtime And Interactive Shell |
 | 11 | Networking And Advanced Drivers | Pending | Network Device Driver, Ethernet, IP, UDP/TCP |
@@ -23,8 +23,7 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 
 ## Next Immediate Tasks
 
-1. Begin **Milestone 3 — Physical Memory Management**:
-   - Parse Full Bootloader Memory Map Entries Inside `LimineAdapter.c` Into Kernel-Owned `MemoryRegion` Descriptors.
-   - Reserve Kernel, Bootloader, Firmware, And Unusable Physical Regions.
-   - Implement A Physical Page Frame Allocator (Bitmap Or Stack Allocator) With Overflow-Safe Bounds Checking.
-   - Log Allocator Statistics And Run Allocation/Release Boundary Tests In QEMU.
+1. Begin **Milestone 4 — Virtual Memory**:
+   - Document `x86_64` 4-Level Paging (`PML4 -> PDPT -> PD -> PT`), Canonical Virtual Addresses, And Active Kernel Address Space Layout.
+   - Implement Page-Table Walk, Map, Unmap, Permission Update, And TLB Invalidation (`invlpg`) Abstractions Backed By The Milestone 3 PMM.
+   - Add Focused Mapping/Unmapping/Protection Tests And Verify Readable `#PF` Diagnostics In QEMU.

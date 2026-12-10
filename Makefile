@@ -29,7 +29,9 @@ C_SOURCES := \
 	Kernel/Core/FreestandingRuntime.c \
 	Kernel/Core/KernelMain.c \
 	Kernel/Core/Panic.c \
-	Kernel/Drivers/Serial/Serial.c
+	Kernel/Drivers/Serial/Serial.c \
+	Kernel/MemoryManagement/PhysicalMemoryManager.c \
+	Kernel/MemoryManagement/PhysicalMemoryTest.c
 
 ASM_SOURCES := \
 	Kernel/Architecture/X86_64/Boot/Entry.asm \
@@ -94,12 +96,12 @@ check-tools:
 	@missing=0; \
 	for tool in $(CC) $(AS) $(LD) $(XORRISO) qemu-system-x86_64 gdb; do \
 		if ! command -v "$$tool" >/dev/null 2>&1; then \
-			echo "[DOS BUILD] Missing tool: $$tool"; \
+			echo "[DOS BUILD] Missing Tool: $$tool"; \
 			missing=1; \
 		fi; \
 	done; \
 	if [ "$$missing" -ne 0 ]; then \
-		echo "[DOS BUILD] Install missing dependencies in Ubuntu 24.04 WSL2:"; \
+		echo "[DOS BUILD] Install Missing Dependencies In Ubuntu 24.04 WSL2:"; \
 		echo "  sudo apt update && sudo apt install -y build-essential nasm qemu-system-x86 gdb xorriso mtools dosfstools ovmf"; \
 		exit 1; \
 	fi
@@ -115,7 +117,7 @@ $(OBJ_DIR)/%.asm.o: %.asm
 $(KERNEL_ELF): $(OBJECTS) $(LINKER_LD)
 	@mkdir -p $(dir $@)
 	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
-	@echo "[DOS BUILD] Linked freestanding kernel: $@"
+	@echo "[DOS BUILD] Linked Freestanding Kernel: $@"
 
 $(LIMINE_CLI):
 	@mkdir -p $(LIMINE_DIR)
@@ -139,7 +141,7 @@ $(ISO_IMAGE): $(KERNEL_ELF) $(LIMINE_CLI) Boot/Limine/limine.conf
 		-efi-boot-part --efi-boot-image --protective-msdos-label \
 		$(ISO_ROOT) -o $(ISO_IMAGE)
 	$(LIMINE_CLI) bios-install $(ISO_IMAGE)
-	@echo "[DOS BUILD] Created bootable image: $@"
+	@echo "[DOS BUILD] Created Bootable Image: $@"
 
 run: $(ISO_IMAGE)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
@@ -148,34 +150,36 @@ debug: $(ISO_IMAGE)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
 
 test: $(ISO_IMAGE)
-	@echo "[DOS TEST] Booting $(ISO_IMAGE) in QEMU and capturing COM1 serial log..."
+	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Capturing COM1 Serial Log..."
 	@rm -f $(BUILD_DIR)/SerialBoot.log
 	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialBoot.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
-	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty or missing serial log" && exit 1)
-	@grep -q "DOS - DURGONIX OPERATING SYSTEM" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DOS banner" && exit 1)
-	@grep -q "\[DOS\] Kernel Entry Reached" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing kernel entry marker" && exit 1)
-	@grep -q "\[DOS\] Serial Console Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing serial marker" && exit 1)
-	@grep -q "\[DOS\] Boot Protocol Data Received" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing boot protocol marker" && exit 1)
-	@grep -q "\[DOS\] GDT And TSS Loaded" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing GDT/TSS marker" && exit 1)
-	@grep -q "\[DOS\] IDT Loaded" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing IDT marker" && exit 1)
-	@grep -q "\[DOS\] CPUID Vendor:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing CPUID marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 2 CPU Foundations Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 2 marker" && exit 1)
-	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing idle halt marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 2 serial boot verified."
+	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty Or Missing Serial Log" && exit 1)
+	@grep -q "DOS - DURGONIX OPERATING SYSTEM" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DOS Banner" && exit 1)
+	@grep -q "\[DOS\] Kernel Entry Reached" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Kernel Entry Marker" && exit 1)
+	@grep -q "\[DOS\] Serial Console Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Serial Marker" && exit 1)
+	@grep -q "\[DOS\] Boot Protocol Data Received" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Boot Protocol Marker" && exit 1)
+	@grep -q "\[DOS\] GDT And TSS Loaded" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing GDT/TSS Marker" && exit 1)
+	@grep -q "\[DOS\] IDT Loaded" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing IDT Marker" && exit 1)
+	@grep -q "\[DOS\] CPUID Vendor:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing CPUID Marker" && exit 1)
+	@grep -q "\[DOS PMM\] Physical Memory Map:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PMM Map Marker" && exit 1)
+	@grep -q "\[DOS PMM TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PMM Self-Test Pass Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 3 Physical Memory Management Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 3 Marker" && exit 1)
+	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
+	@echo "[DOS TEST] PASS: Milestone 3 Serial Boot And PMM Tests Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
 test-exception:
-	@echo "[DOS TEST] Building fault-injection kernel (#UD)..."
+	@echo "[DOS TEST] Building Fault-Injection Kernel (#UD)..."
 	@$(MAKE) clean
 	@$(MAKE) EXTRA_CFLAGS="-DDOS_TEST_FAULT_UD" $(ISO_IMAGE)
 	@rm -f $(BUILD_DIR)/SerialException.log
 	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialException.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
-	@test -s $(BUILD_DIR)/SerialException.log || (echo "[DOS TEST] FAIL: Empty exception log" && exit 1)
-	@grep -q "\[DOS EXCEPTION\] UNHANDLED CPU EXCEPTION" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing exception banner" && exit 1)
-	@grep -q "Vector: 6 (#UD - Invalid Opcode)" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing #UD vector line" && exit 1)
-	@grep -q "\[DOS EXCEPTION\] System Halted." $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing halt confirmation" && exit 1)
-	@! grep -q "Execution continued after #UD" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Execution continued past exception" && exit 1)
-	@echo "[DOS TEST] PASS: Deliberate #UD exception produced diagnostics and halted."
+	@test -s $(BUILD_DIR)/SerialException.log || (echo "[DOS TEST] FAIL: Empty Exception Log" && exit 1)
+	@grep -q "\[DOS EXCEPTION\] UNHANDLED CPU EXCEPTION" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing Exception Banner" && exit 1)
+	@grep -q "Vector: 6 (#UD - Invalid Opcode)" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing #UD Vector Line" && exit 1)
+	@grep -q "\[DOS EXCEPTION\] System Halted." $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing Halt Confirmation" && exit 1)
+	@! grep -q "Execution Continued After #UD" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Execution Continued Past Exception" && exit 1)
+	@echo "[DOS TEST] PASS: Deliberate #UD Exception Produced Diagnostics And Halted."
 	@cat $(BUILD_DIR)/SerialException.log
 	@$(MAKE) clean
 	@$(MAKE) $(ISO_IMAGE)

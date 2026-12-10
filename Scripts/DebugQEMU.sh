@@ -4,7 +4,7 @@ set -euo pipefail
 ISO_IMAGE="${1:-Build/DOSV1.iso}"
 
 if [ ! -f "${ISO_IMAGE}" ]; then
-    echo "[DOS DEBUG] Missing ISO image: ${ISO_IMAGE}. Run 'make' first." >&2
+    echo "[DOS DEBUG] Missing ISO Image: ${ISO_IMAGE}. Run 'make' First." >&2
     exit 1
 fi
 
@@ -26,12 +26,12 @@ find_ovmf_code() {
 
 OVMF_CODE="$(find_ovmf_code || true)"
 if [ -z "${OVMF_CODE}" ]; then
-    echo "[DOS DEBUG] OVMF UEFI firmware not found. Install 'ovmf' or set OVMF_PATH." >&2
+    echo "[DOS DEBUG] OVMF UEFI Firmware Not Found. Install 'ovmf' Or Set OVMF_PATH." >&2
     exit 1
 fi
 
-echo "[DOS DEBUG] Starting QEMU paused with GDB stub on localhost:1234"
-echo "[DOS DEBUG] In another terminal, run: gdb -x .gdbinit Build/Kernel.elf"
+echo "[DOS DEBUG] Starting QEMU Paused With GDB Stub On localhost:1234"
+echo "[DOS DEBUG] In Another Terminal, Run: gdb -x .gdbinit Build/Kernel.elf"
 
 exec qemu-system-x86_64 \
     -machine q35 \

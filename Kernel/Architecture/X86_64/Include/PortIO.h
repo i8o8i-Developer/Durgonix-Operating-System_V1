@@ -14,7 +14,7 @@ static inline uint8_t port_in_u8(uint16_t port) {
 }
 
 static inline void port_io_wait(void) {
-    /* Port 0x80 is reserved for POST diagnostics and provides an I/O bus delay. */
+    /* Port 0x80 Is Reserved For POST Diagnostics And Provides An I/O Bus Delay. */
     port_out_u8(0x80U, 0x00U);
 }
 

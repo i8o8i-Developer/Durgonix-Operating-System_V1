@@ -4,7 +4,7 @@ set -euo pipefail
 ISO_IMAGE="${1:-Build/DOSV1.iso}"
 
 if [ ! -f "${ISO_IMAGE}" ]; then
-    echo "[DOS QEMU] Missing ISO image: ${ISO_IMAGE}. Run 'make' first." >&2
+    echo "[DOS QEMU] Missing ISO Image: ${ISO_IMAGE}. Run 'make' First." >&2
     exit 1
 fi
 
@@ -26,7 +26,7 @@ find_ovmf_code() {
 
 OVMF_CODE="$(find_ovmf_code || true)"
 if [ -z "${OVMF_CODE}" ]; then
-    echo "[DOS QEMU] OVMF UEFI firmware not found. Install 'ovmf' or set OVMF_PATH." >&2
+    echo "[DOS QEMU] OVMF UEFI Firmware Not Found. Install 'ovmf' Or Set OVMF_PATH." >&2
     exit 1
 fi
 

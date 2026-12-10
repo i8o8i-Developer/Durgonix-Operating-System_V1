@@ -5,6 +5,8 @@
 #include "Gdt.h"
 #include "Idt.h"
 #include "Panic.h"
+#include "PhysicalMemoryManager.h"
+#include "PhysicalMemoryTest.h"
 #include "Serial.h"
 
 #include <stddef.h>
@@ -26,7 +28,7 @@ void kernel_main(const BootInformation *boot_info) {
     bool serial_loopback_ok = serial_initialize();
 
     if (boot_info == NULL) {
-        KERNEL_PANIC("Null BootInformation pointer passed to kernel_main");
+        KERNEL_PANIC("Null BootInformation Pointer Passed To kernel_main");
     }
 
     serial_write_line("========================================");
@@ -94,12 +96,18 @@ void kernel_main(const BootInformation *boot_info) {
     cpuid_log_features(&cpu_features);
 
 #ifdef DOS_TEST_FAULT_UD
-    serial_write_line("[DOS TEST] Triggering deliberate #UD exception...");
+    serial_write_line("[DOS TEST] Triggering Deliberate #UD Exception...");
     __asm__ volatile("ud2");
-    serial_write_line("[DOS TEST] ERROR: Execution continued after #UD");
+    serial_write_line("[DOS TEST] ERROR: Execution Continued After #UD");
 #endif
 
-    serial_write_line("[DOS] Milestone 2 CPU Foundations Initialized");
+    pmm_log_memory_map(boot_info);
+    pmm_initialize(boot_info);
+    pmm_log_statistics();
+    pmm_run_self_tests(boot_info);
+    pmm_log_statistics();
+
+    serial_write_line("[DOS] Milestone 3 Physical Memory Management Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

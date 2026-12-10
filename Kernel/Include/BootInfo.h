@@ -4,12 +4,32 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define MAX_BOOT_MEMORY_REGIONS 128U
+
 typedef enum FirmwareKind {
     FIRMWARE_UNKNOWN = 0,
     FIRMWARE_UEFI_64 = 1,
     FIRMWARE_UEFI_32 = 2,
     FIRMWARE_BIOS = 3
 } FirmwareKind;
+
+typedef enum MemoryRegionType {
+    MEMORY_REGION_USABLE = 0,
+    MEMORY_REGION_RESERVED = 1,
+    MEMORY_REGION_ACPI_RECLAIMABLE = 2,
+    MEMORY_REGION_ACPI_NVS = 3,
+    MEMORY_REGION_BAD = 4,
+    MEMORY_REGION_BOOTLOADER_RECLAIMABLE = 5,
+    MEMORY_REGION_KERNEL_AND_MODULES = 6,
+    MEMORY_REGION_FRAMEBUFFER = 7,
+    MEMORY_REGION_UNKNOWN = 8
+} MemoryRegionType;
+
+typedef struct PhysicalMemoryRegion {
+    uint64_t base_address;
+    uint64_t length_bytes;
+    MemoryRegionType region_type;
+} PhysicalMemoryRegion;
 
 typedef struct BootInformation {
     const char *boot_protocol_name;
@@ -20,8 +40,11 @@ typedef struct BootInformation {
     uint64_t hhdm_offset;
     bool has_memory_map;
     uint64_t memory_map_entry_count;
+    uint64_t memory_region_count;
+    bool memory_regions_truncated;
     uint64_t usable_memory_bytes;
     uint64_t total_memory_bytes;
+    PhysicalMemoryRegion memory_regions[MAX_BOOT_MEMORY_REGIONS];
     bool has_framebuffer;
     uint64_t framebuffer_width;
     uint64_t framebuffer_height;

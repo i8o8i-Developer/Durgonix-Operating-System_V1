@@ -69,7 +69,7 @@ isr_stub_spurious:
     jmp isr_common_stub
 
 isr_common_stub:
-    ; Ensure System V ABI direction flag invariant before entering C code.
+    ; Ensure System V ABI Direction Flag Invariant Before Entering C Code.
     cld
 
     push rax
@@ -107,7 +107,7 @@ isr_common_stub:
     pop rbx
     pop rax
 
-    ; Pop vector and error_code.
+    ; Pop Vector And Error Code.
     add rsp, 16
     iretq
 

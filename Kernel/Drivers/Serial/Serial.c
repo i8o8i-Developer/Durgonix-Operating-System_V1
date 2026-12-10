@@ -31,27 +31,27 @@ static void serial_wait_transmit_ready(void) {
 }
 
 bool serial_initialize(void) {
-    /* Disable all UART interrupts during configuration. */
+    /* Disable All UART Interrupts During Configuration. */
     port_out_u8(UART_INT_ENABLE_REG(COM1_BASE_PORT), 0x00U);
 
-    /* Enable DLAB to program the 115200 baud divisor (115200 / 1 = 115200). */
+    /* Enable DLAB To Program The 115200 Baud Divisor (115200 / 1 = 115200). */
     port_out_u8(UART_LINE_CTRL_REG(COM1_BASE_PORT), UART_LCR_DLAB);
     port_out_u8(UART_DATA_REG(COM1_BASE_PORT), 0x01U);
     port_out_u8(UART_INT_ENABLE_REG(COM1_BASE_PORT), 0x00U);
 
-    /* Clear DLAB and select 8 data bits, no parity, 1 stop bit. */
+    /* Clear DLAB And Select 8 Data Bits, No Parity, 1 Stop Bit. */
     port_out_u8(UART_LINE_CTRL_REG(COM1_BASE_PORT), UART_LCR_8N1);
 
-    /* Enable and clear 14-byte TX/RX FIFOs. */
+    /* Enable And Clear 14-Byte TX/RX FIFOs. */
     port_out_u8(UART_FIFO_CTRL_REG(COM1_BASE_PORT), UART_FCR_ENABLE_CLEAR_14B);
 
-    /* Assert RTS/DSR and OUT2; briefly test 16550A loopback response. */
+    /* Assert RTS/DSR And OUT2; Briefly Test 16550A Loopback Response. */
     port_out_u8(UART_MODEM_CTRL_REG(COM1_BASE_PORT), UART_MCR_LOOPBACK_TEST);
     port_out_u8(UART_DATA_REG(COM1_BASE_PORT), SERIAL_LOOPBACK_PROBE_BYTE);
 
     bool loopback_ok = (port_in_u8(UART_DATA_REG(COM1_BASE_PORT)) == SERIAL_LOOPBACK_PROBE_BYTE);
 
-    /* Switch to normal operational mode regardless so best-effort output remains possible. */
+    /* Switch To Normal Operational Mode Regardless So Best-Effort Output Remains Possible. */
     port_out_u8(UART_MODEM_CTRL_REG(COM1_BASE_PORT), UART_MCR_DTR_RTS_OUT2);
     g_serial_ready = true;
     return loopback_ok;

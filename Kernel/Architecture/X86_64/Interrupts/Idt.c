@@ -4,8 +4,8 @@
 
 #include <stdint.h>
 
-_Static_assert(sizeof(IdtGateDescriptor64) == 16U, "IdtGateDescriptor64 must be 16 bytes");
-_Static_assert(sizeof(InterruptFrame) == 176U, "InterruptFrame must be 176 bytes");
+_Static_assert(sizeof(IdtGateDescriptor64) == 16U, "IdtGateDescriptor64 Must Be 16 Bytes");
+_Static_assert(sizeof(InterruptFrame) == 176U, "InterruptFrame Must Be 176 Bytes");
 
 extern void idt_load(const IdtPointer *idtr);
 extern const uint64_t isr_stub_table[IDT_EXCEPTION_COUNT];

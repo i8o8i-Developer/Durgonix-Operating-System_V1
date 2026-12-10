@@ -16,7 +16,7 @@ PHDRS
 
 SECTIONS
 {
-    /* Standard higher-half kernel virtual base (-mcmodel=kernel). */
+    /* Standard Higher-Half Kernel Virtual Base (-mcmodel=kernel). */
     . = 0xffffffff80000000;
     kernel_virtual_start = .;
 

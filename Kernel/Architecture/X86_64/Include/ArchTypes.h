@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 /*
- * Must match the exact register push order in InterruptStubs.asm:
- * General-purpose registers pushed first (R15..RAX), followed by vector,
- * error_code, and the CPU interrupt stack frame (RIP..SS).
+ * Must Match The Exact Register Push Order In InterruptStubs.asm:
+ * General-Purpose Registers Pushed First (R15..RAX), Followed By vector,
+ * error_code, And The CPU Interrupt Stack Frame (RIP..SS).
  */
 typedef struct InterruptFrame {
     uint64_t r15;

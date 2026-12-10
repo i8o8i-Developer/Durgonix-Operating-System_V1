@@ -72,7 +72,7 @@ void cpuid_detect_features(CpuFeatures *features) {
     uint32_t ecx = 0;
     uint32_t edx = 0;
 
-    /* Leaf 0: Max basic leaf and 12-byte vendor ID (EBX, EDX, ECX). */
+    /* Leaf 0: Max Basic Leaf And 12-Byte Vendor ID (EBX, EDX, ECX). */
     cpuid_query(0U, 0U, &eax, &ebx, &ecx, &edx);
     features->max_basic_leaf = eax;
     memcpy(&features->vendor[0], &ebx, 4U);

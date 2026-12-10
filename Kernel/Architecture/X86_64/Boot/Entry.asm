@@ -11,13 +11,13 @@ global cpu_halt_forever
 extern limine_adapter_start
 
 kernel_entry:
-    ; Ensure interrupts stay masked until Milestone 2 configures an IDT.
+    ; Ensure Interrupts Stay Masked Until Milestone 2 Configures An IDT.
     cli
 
-    ; System V x86_64 ABI requires DF=0 before entering any C function.
+    ; System V x86_64 ABI Requires DF=0 Before Entering Any C Function.
     cld
 
-    ; Align RSP to 16 bytes before 'call', so the callee sees RSP % 16 == 8.
+    ; Align RSP To 16 Bytes Before 'call', So The Callee Sees RSP % 16 == 8.
     and rsp, -16
     call limine_adapter_start
 
