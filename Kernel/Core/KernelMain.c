@@ -1,6 +1,7 @@
 #include "AhciStorage.h"
 #include "ArchTypes.h"
 #include "BlockDevice.h"
+#include "BootConsole.h"
 #include "BootInfo.h"
 #include "CpuControl.h"
 #include "Cpuid.h"
@@ -55,6 +56,8 @@ void kernel_main(const BootInformation *boot_info) {
     if (boot_info == NULL) {
         KERNEL_PANIC("Null BootInformation Pointer Passed To kernel_main");
     }
+
+    boot_console_init(boot_info);
 
     serial_write_line("========================================");
     serial_write_line("     DOS - DURGONIX OPERATING SYSTEM");
@@ -174,6 +177,25 @@ void kernel_main(const BootInformation *boot_info) {
 
     syscall_initialize();
     user_mode_run_self_tests();
+
+    /* Stop Mirroring Serial Logs To VRAM Once Graphical Desktop Takes Control. */
+    boot_console_set_enabled(false);
+
+    if (framebuffer_is_available()) {
+        serial_write_line("[DOS] Launching Graphical OS Desktop (/System/Desktop.elf)");
+        UserProcessResult desktop_res = user_process_run_from_vfs("/System/Desktop.elf", 199ULL);
+        if (!desktop_res.launched) {
+            serial_write_line("[DOS] Warning: /System/Desktop.elf Unavailable; Falling Back To Serial Shell");
+        } else if (desktop_res.terminated_by_fault) {
+            serial_write_string("[DOS] Graphical Desktop Terminated By CPU Fault Vector=");
+            serial_write_dec_u64(desktop_res.fault_vector);
+            serial_write_line("");
+        } else {
+            serial_write_string("[DOS] Graphical Desktop Exited Cleanly (Code=");
+            serial_write_dec_u64((uint64_t)desktop_res.exit_code);
+            serial_write_line(")");
+        }
+    }
 
     serial_write_line("[DOS] Launching User-Space Shell (/System/Shell.elf)");
     UserProcessResult shell_res = user_process_run_from_vfs("/System/Shell.elf", 200ULL);

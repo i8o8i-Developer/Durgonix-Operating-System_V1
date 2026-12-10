@@ -26,6 +26,22 @@ const ActiveUserProcess *user_process_get_active(void) {
     return g_active_process;
 }
 
+void user_process_capture_output(const char *bytes, size_t length) {
+    ActiveUserProcess *proc = g_active_process;
+    if (proc == NULL || bytes == NULL || length == 0U) {
+        return;
+    }
+    size_t max_copy = (DOS_PROCESS_OUTPUT_CAP - 1U) - (size_t)proc->output_length;
+    if (length > max_copy) {
+        length = max_copy;
+    }
+    if (length > 0U) {
+        memcpy(proc->output + proc->output_length, bytes, length);
+        proc->output_length += (uint32_t)length;
+        proc->output[proc->output_length] = '\0';
+    }
+}
+
 __attribute__((noreturn))
 void user_process_exit_to_kernel(int64_t exit_code) {
     ActiveUserProcess *proc = g_active_process;
@@ -175,5 +191,9 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
     result.terminated_by_fault = proc.terminated_by_fault;
     result.fault_vector = proc.fault_vector;
     result.exit_code = exit_code;
+    result.output_length = proc.output_length;
+    if (proc.output_length > 0U) {
+        memcpy(result.output, proc.output, (size_t)proc.output_length + 1U);
+    }
     return result;
 }

@@ -39,7 +39,7 @@ QEMU_ARGS=(
     -nic "user,model=e1000e"
     -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}"
     -cdrom "${ISO_IMAGE}"
-    -display none
+    -display "${DOS_QEMU_DISPLAY:-none}"
     -no-reboot
     -no-shutdown
 )

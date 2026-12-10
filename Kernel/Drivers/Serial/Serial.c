@@ -1,4 +1,5 @@
 #include "Serial.h"
+#include "BootConsole.h"
 #include "CpuControl.h"
 #include "Idt.h"
 #include "Pic.h"
@@ -131,6 +132,8 @@ bool serial_try_read_char(char *out_char) {
 }
 
 void serial_write_char(char character) {
+    boot_console_write_char(character);
+
     if (!g_serial_ready) {
         return;
     }

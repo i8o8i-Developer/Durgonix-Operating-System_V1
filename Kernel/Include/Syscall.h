@@ -49,6 +49,7 @@
 
 #define DOS_SOCK_DGRAM          1U
 #define DOS_SOCK_STREAM         2U
+#define DOS_PROCESS_OUTPUT_MAX  512U
 
 typedef struct DosMemInfo {
     uint64_t total_frames;
@@ -69,7 +70,9 @@ typedef struct DosProcessStatus {
     uint64_t fault_vector;
     uint8_t launched;
     uint8_t terminated_by_fault;
-    uint8_t reserved[6];
+    uint8_t reserved[2];
+    uint32_t output_length;
+    char output[DOS_PROCESS_OUTPUT_MAX];
 } DosProcessStatus;
 
 typedef struct DosDirEntry {

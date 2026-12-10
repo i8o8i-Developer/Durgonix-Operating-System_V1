@@ -142,6 +142,7 @@ static int64_t handle_sys_write(const ActiveUserProcess *proc,
     for (uint64_t i = 0ULL; i < length; i++) {
         serial_write_char(src[i]);
     }
+    user_process_capture_output(src, (size_t)length);
 
     return (int64_t)length;
 }
@@ -278,6 +279,10 @@ static int64_t handle_sys_exec(const ActiveUserProcess *proc,
         out_status.fault_vector = run_res.fault_vector;
         out_status.launched = run_res.launched ? 1U : 0U;
         out_status.terminated_by_fault = run_res.terminated_by_fault ? 1U : 0U;
+        out_status.output_length = run_res.output_length;
+        if (run_res.output_length > 0U) {
+            memcpy(out_status.output, run_res.output, (size_t)run_res.output_length + 1U);
+        }
         *(DosProcessStatus *)(uintptr_t)user_status_ptr = out_status;
     }
 

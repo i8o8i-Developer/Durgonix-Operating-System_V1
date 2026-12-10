@@ -46,6 +46,7 @@ make bootloader     # Build Only The Custom PE32+ UEFI Bootloader (Build/BOOTX64
 make kernel         # Build Only The Freestanding Kernel ELF (Build/Kernel.elf)
 make boot-disk      # Build Bootable GPT Disk Image (Build/DOSBootableDisk.img)
 make run            # Boot Build/DOSV1.iso In QEMU (UEFI + Serial Stdio)
+make run-gui        # Boot Build/DOSV1.iso In QEMU GTK Display Window (Boot Log -> Splash -> Desktop)
 make debug          # Boot QEMU Paused With GDB Server On localhost:1234
 make test           # Run Full Self-Hosted UEFI Boot, Shell, Networking, And Desktop Verification
 make test-boot-fail # Verify Bootloader Recoverable Diagnostic On Missing Kernel Image

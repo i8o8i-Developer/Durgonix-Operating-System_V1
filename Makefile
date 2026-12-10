@@ -42,6 +42,7 @@ C_SOURCES := \
 	Kernel/Drivers/Bus/Pci.c \
 	Kernel/Drivers/DeviceDriver.c \
 	Kernel/Drivers/DriversTest.c \
+	Kernel/Drivers/Graphics/BootConsole.c \
 	Kernel/Drivers/Graphics/Framebuffer.c \
 	Kernel/Drivers/Input/InputEvent.c \
 	Kernel/Drivers/Input/Ps2Keyboard.c \
@@ -129,7 +130,7 @@ LDFLAGS := \
 	-z noexecstack \
 	-T $(LINKER_LD)
 
-.PHONY: all kernel bootloader iso boot-disk run debug test test-reboot test-boot-fail test-disk-boot test-exception test-pagefault clean distclean check-tools
+.PHONY: all kernel bootloader iso boot-disk run run-gui debug test test-reboot test-boot-fail test-disk-boot test-exception test-pagefault clean distclean check-tools
 
 all: $(ISO_IMAGE) $(BOOT_DISK_IMG)
 
@@ -324,6 +325,9 @@ $(BOOT_DISK_IMG): $(KERNEL_ELF) $(UEFI_BOOT_EFI) $(TEST_DISK) Scripts/InstallDOS
 run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
 
+run-gui: $(ISO_IMAGE) $(TEST_DISK)
+	DISPLAY=$${DISPLAY:-:0} DOS_QEMU_DISPLAY=gtk ./Scripts/RunQEMU.sh $(ISO_IMAGE)
+
 debug: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
 
@@ -366,8 +370,9 @@ test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_N
 	@grep -q "\[DOS NET TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Kernel Network Self-Test Pass Marker" && exit 1)
 	@grep -q "\[DOS SHELL\] Started In Ring 3" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Ring 3 Shell Banner" && exit 1)
 	@grep -q "\[USER NET TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing User-Space Network Test Pass Marker" && exit 1)
-	@grep -q "\[DOS DESKTOP\] Rendered Windows, Shapes, Text, And Cursor (PixelVerify=PASS)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Desktop Pixel Verify Marker" && exit 1)
-	@grep -q "\[DOS DESKTOP\] Input Event Routed To Active Window (Events=3, ActiveWin=1, Clicks=1)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Desktop Input Routing Marker" && exit 1)
+	@grep -q "\[DOS DESKTOP\] Playing Boot Splash Animation..." $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Boot Splash Animation Marker" && exit 1)
+	@grep -q "\[DOS DESKTOP\] Rendered Desktop, Dock, Terminal, And Cursor (PixelVerify=PASS)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Desktop Pixel Verify Marker" && exit 1)
+	@grep -q "\[DOS DESKTOP\] Terminal Command Executed: help" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Graphical Terminal Execution Marker" && exit 1)
 	@grep -q "\[DOS SHELL\] Child Process Faulted.*Shell Recovered Safely" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Shell Fault Recovery Marker" && exit 1)
 	@grep -q "\[DOS\] Milestone 13 Custom Bootloader And Installation Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 13 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
