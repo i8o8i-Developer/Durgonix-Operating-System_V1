@@ -20,6 +20,7 @@ An Independently Designed 64-Bit Monolithic Operating System Kernel For The `x86
 - **Milestone 7 — Basic Device Drivers:** Completed And Verified. Defined Driver Registry With Failure Reporting, Formalized Serial (`COM1`) And Timer (`PIT`) Drivers, Implemented `i8042` PS/2 Keyboard (`IRQ1`, Scancode Set `1`), PCI Bus Enumeration (`0xCF8`/`0xCFC`), And Q35 `AHCI` SATA DMA Block Driver (`BlockDevice`) Verified Against A Disposable `16 MiB` Disk Image In QEMU.
 - **Milestone 8 — Storage And Filesystem (`DFS V1`):** Completed And Verified. Implemented Filesystem-Agnostic VFS Layer (`Vfs.c`) And Custom From-Scratch **Durgonix File System (`DFS V1`)** (`4 KiB` Blocks, Checksummed Superblock, Allocation Bitmap, `128`-Byte Inodes With Direct + Single-Indirect Addressing, `64`-Byte Directory Entries, And Host `Tools/MakeDfsImage.c`), Verified Read-Only First And Then Full Read-Write + `70000`-Byte Indirect I/O + Remount Persistence In QEMU.
 - **Milestone 9 — User Mode And System Calls:** Completed And Verified. Configured `SYSCALL`/`SYSRET` MSR Boundary (`IA32_STAR`, `IA32_LSTAR`, `IA32_FMASK`, `IA32_EFER.SCE`), `TSS.RSP0` Stack Transitions, Page-Validated System Call ABI V1 (`SYS_ABI_VERSION`, `SYS_GETPID`, `SYS_WRITE`, `SYS_EXIT`), `ELF64` `PT_LOAD` User Loader (`UserProcess.c`, `ElfLoader.c`), And Ring 3 Fault Containment Verified With `/System/HelloUser.elf` And `/System/FaultUser.elf` In QEMU.
+- **Milestone 10 — User-Space Runtime And Shell:** Completed And Verified. Built Freestanding Ring 3 User-Space C Runtime (`Userland/Runtime/Crt0.asm`, `DosUserRuntime.c`), Expanded System Call ABI V1 (`SYS_READ`, `SYS_MEMINFO`, `SYS_REBOOT`, `SYS_EXEC`, `SYS_FS_LIST`, `SYS_FS_READ`), Enabled `IRQ4` COM1 RX Ring Buffering + Nested `UserProcess` Support, And Implemented User-Space Interactive Shell (`/System/Shell.elf`) With Built-In Commands (`help`, `clear`, `meminfo`, `ls`, `cat`, `run`, `pid`, `echo`, `reboot`, `exit`) And Child Fault Recovery Verified In QEMU (`make test` + `make test-reboot`).
 
 ## Prerequisites (Ubuntu 24.04 WSL2)
 
@@ -41,7 +42,8 @@ make          # Build Kernel.elf And Bootable UEFI/BIOS ISO (Build/DOSV1.iso)
 make kernel   # Build Only The Freestanding Kernel ELF (Build/Kernel.elf)
 make run      # Boot Build/DOSV1.iso In QEMU (UEFI + Serial Stdio)
 make debug    # Boot QEMU Paused With GDB Server On localhost:1234
-make test            # Run Automated QEMU Serial Boot, PMM, And VMM Smoke Test
+make test            # Run Automated QEMU Serial Boot, Drivers, DFS V1, And Shell Verification
+make test-reboot     # Verify User-Space Shell 'reboot' System Call Reset In QEMU
 make test-exception  # Run Deliberate #UD Fault-Injection Test In QEMU
 make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 ```
@@ -62,6 +64,7 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/DeviceDrivers.md](Documentation/DeviceDrivers.md) — Device Driver Model, Register Interfaces, And QEMU `q35` Hardware Scope
 - [Documentation/DurgonixFileSystem.md](Documentation/DurgonixFileSystem.md) — Custom Durgonix File System (`DFS V1`) On-Disk Specification And VFS Integration
 - [Documentation/UserModeAndSyscalls.md](Documentation/UserModeAndSyscalls.md) — Ring 3 Boundary, `SYSCALL`/`SYSRET` ABI V1, Pointer Validation, And `ELF64` Process Isolation
+- [Documentation/UserRuntimeAndShell.md](Documentation/UserRuntimeAndShell.md) — User-Space C Runtime, Startup/Exit Contract, Interactive Shell Commands, And Fault Recovery
 - [Documentation/Decisions/0001-InitialBootStrategy.md](Documentation/Decisions/0001-InitialBootStrategy.md) — Initial Bootloader Architecture Decision Record
 - [Documentation/Decisions/0002-GdtAndIdtModel.md](Documentation/Decisions/0002-GdtAndIdtModel.md) — Kernel GDT, TSS, And IDT Exception Model Decision Record
 - [Documentation/Decisions/0003-PhysicalMemoryAllocator.md](Documentation/Decisions/0003-PhysicalMemoryAllocator.md) — Physical Page Frame Bitmap Allocator Decision Record
@@ -71,3 +74,4 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/Decisions/0007-DeviceDriverModel.md](Documentation/Decisions/0007-DeviceDriverModel.md) — Device Driver Registry And Q35 AHCI Block Model Decision Record
 - [Documentation/Decisions/0008-VfsAndDfsV1.md](Documentation/Decisions/0008-VfsAndDfsV1.md) — Virtual Filesystem And Custom Durgonix File System (`DFS V1`) Decision Record
 - [Documentation/Decisions/0009-SyscallAbiAndElfModel.md](Documentation/Decisions/0009-SyscallAbiAndElfModel.md) — `SYSCALL`/`SYSRET` ABI V1 And `ELF64` User Process Decision Record
+- [Documentation/Decisions/0010-UserRuntimeAndShellModel.md](Documentation/Decisions/0010-UserRuntimeAndShellModel.md) — User-Space C Runtime, Nested `SYS_EXEC`, And Ring 3 Interactive Shell Decision Record

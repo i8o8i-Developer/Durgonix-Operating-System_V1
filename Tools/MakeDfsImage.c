@@ -95,13 +95,23 @@ static uint32_t create_dir(HostDfsImage *img, uint32_t parent_id, const char *na
     return id;
 }
 
+static const char *extract_basename(const char *path) {
+    const char *slash = strrchr(path, '/');
+    const char *backslash = strrchr(path, '\\');
+    const char *best = slash;
+    if (backslash != NULL && (best == NULL || backslash > best)) {
+        best = backslash;
+    }
+    return (best != NULL) ? (best + 1) : path;
+}
+
 static void create_file_from_bytes(HostDfsImage *img,
                                    uint32_t parent_id,
                                    const char *name,
                                    const uint8_t *data,
                                    size_t len) {
-    if (len > (size_t)DFS_DIRECT_BLOCK_COUNT * DFS_BLOCK_SIZE) {
-        fprintf(stderr, "[DOS TOOL] File %s Exceeds Direct Block Limit (%zu Bytes)\n", name, len);
+    if (len > (size_t)DFS_MAX_FILE_BLOCKS * DFS_BLOCK_SIZE) {
+        fprintf(stderr, "[DOS TOOL] File %s Exceeds Maximum DFS V1 File Size (%zu Bytes)\n", name, len);
         exit(1);
     }
 
@@ -117,9 +127,22 @@ static void create_file_from_bytes(HostDfsImage *img,
 
     size_t offset = 0U;
     uint32_t blk_idx = 0U;
+    uint32_t *indirect_ptrs = NULL;
+
     while (offset < len) {
         uint32_t blk = alloc_data_block(img);
-        node->direct_blocks[blk_idx++] = blk;
+        if (blk_idx < DFS_DIRECT_BLOCK_COUNT) {
+            node->direct_blocks[blk_idx] = blk;
+        } else {
+            if (node->indirect_block == 0U) {
+                node->indirect_block = alloc_data_block(img);
+                indirect_ptrs = (uint32_t *)(void *)get_block_ptr(img, node->indirect_block);
+                memset(indirect_ptrs, 0, DFS_BLOCK_SIZE);
+            }
+            indirect_ptrs[blk_idx - DFS_DIRECT_BLOCK_COUNT] = blk;
+        }
+        blk_idx++;
+
         size_t chunk = len - offset;
         if (chunk > DFS_BLOCK_SIZE) {
             chunk = DFS_BLOCK_SIZE;
@@ -168,8 +191,8 @@ static void create_file_from_host(HostDfsImage *img, uint32_t parent_id, const c
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 && argc != 4) {
-        fprintf(stderr, "Usage: %s <OutputDiskImage> [HelloUser.elf FaultUser.elf]\n", argv[0]);
+    if (argc < 2) {
+        fprintf(stderr, "Usage: %s <OutputDiskImage> [SystemElfBinary ...]\n", argv[0]);
         return 1;
     }
 
@@ -216,9 +239,9 @@ int main(int argc, char **argv) {
     uint32_t sys_dir = create_dir(&img, DFS_ROOT_INODE_ID, "System");
     create_text_file(&img, sys_dir, "Version.txt", "DOS V1 DFS Format 1.0\n");
 
-    if (argc == 4) {
-        create_file_from_host(&img, sys_dir, "HelloUser.elf", argv[2]);
-        create_file_from_host(&img, sys_dir, "FaultUser.elf", argv[3]);
+    for (int argi = 2; argi < argc; argi++) {
+        const char *name = extract_basename(argv[argi]);
+        create_file_from_host(&img, sys_dir, name, argv[argi]);
     }
 
     img.sb->checksum = dfs_compute_superblock_checksum(img.sb);

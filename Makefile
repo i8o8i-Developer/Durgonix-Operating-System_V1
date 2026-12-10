@@ -20,8 +20,9 @@ KERNEL_ELF    := $(BUILD_DIR)/Kernel.elf
 ISO_IMAGE     := $(BUILD_DIR)/DOSV1.iso
 TEST_DISK     := $(BUILD_DIR)/TestDisk.img
 MAKE_DFS_TOOL := $(BUILD_DIR)/MakeDfsImage
-USER_HELLO_ELF := $(BUILD_DIR)/UserHello.elf
-USER_FAULT_ELF := $(BUILD_DIR)/UserFault.elf
+USER_HELLO_ELF := $(BUILD_DIR)/HelloUser.elf
+USER_FAULT_ELF := $(BUILD_DIR)/FaultUser.elf
+USER_SHELL_ELF := $(BUILD_DIR)/Shell.elf
 LINKER_LD     := Kernel/Linker.ld
 USER_LINKER_LD := Userland/UserLinker.ld
 
@@ -112,7 +113,7 @@ LDFLAGS := \
 	-z noexecstack \
 	-T $(LINKER_LD)
 
-.PHONY: all kernel iso run debug test test-exception test-pagefault clean distclean check-tools
+.PHONY: all kernel iso run debug test test-reboot test-exception test-pagefault clean distclean check-tools
 
 all: $(ISO_IMAGE)
 
@@ -189,35 +190,54 @@ USER_CFLAGS := \
 	-O0 \
 	-Wall \
 	-Wextra \
-	-Werror
+	-Werror \
+	-Wshadow \
+	-Wconversion \
+	-IUserland/Runtime/Include
 
-$(OBJ_DIR)/UserSyscall.asm.o: Userland/Tests/UserSyscall.asm
+USER_CRT_OBJS := \
+	$(OBJ_DIR)/Crt0.asm.o \
+	$(OBJ_DIR)/DosUserRuntime.c.o
+
+$(OBJ_DIR)/Crt0.asm.o: Userland/Runtime/Crt0.asm
 	@mkdir -p $(dir $@)
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(OBJ_DIR)/HelloUser.c.o: Userland/Tests/HelloUser.c
+$(OBJ_DIR)/DosUserRuntime.c.o: Userland/Runtime/DosUserRuntime.c Userland/Runtime/Include/DosUserRuntime.h
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/FaultUser.c.o: Userland/Tests/FaultUser.c
+$(OBJ_DIR)/HelloUser.c.o: Userland/Tests/HelloUser.c Userland/Runtime/Include/DosUserRuntime.h
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-$(USER_HELLO_ELF): $(OBJ_DIR)/UserSyscall.asm.o $(OBJ_DIR)/HelloUser.c.o $(USER_LINKER_LD)
+$(OBJ_DIR)/FaultUser.c.o: Userland/Tests/FaultUser.c Userland/Runtime/Include/DosUserRuntime.h
 	@mkdir -p $(dir $@)
-	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(OBJ_DIR)/UserSyscall.asm.o $(OBJ_DIR)/HelloUser.c.o -o $@
+	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-$(USER_FAULT_ELF): $(OBJ_DIR)/UserSyscall.asm.o $(OBJ_DIR)/FaultUser.c.o $(USER_LINKER_LD)
+$(OBJ_DIR)/Shell.c.o: Userland/Shell/Shell.c Userland/Runtime/Include/DosUserRuntime.h
 	@mkdir -p $(dir $@)
-	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(OBJ_DIR)/UserSyscall.asm.o $(OBJ_DIR)/FaultUser.c.o -o $@
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(USER_HELLO_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/HelloUser.c.o $(USER_LINKER_LD)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/HelloUser.c.o -o $@
+
+$(USER_FAULT_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/FaultUser.c.o $(USER_LINKER_LD)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/FaultUser.c.o -o $@
+
+$(USER_SHELL_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/Shell.c.o $(USER_LINKER_LD)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/Shell.c.o -o $@
 
 $(MAKE_DFS_TOOL): Tools/MakeDfsImage.c Kernel/Include/DfsFormat.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
 
-$(TEST_DISK): $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF)
+$(TEST_DISK): $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
 	@mkdir -p $(BUILD_DIR)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
 
 run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
@@ -225,11 +245,10 @@ run: $(ISO_IMAGE) $(TEST_DISK)
 debug: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
 
-test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF)
-	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Capturing COM1 Serial Log..."
-	@rm -f $(BUILD_DIR)/SerialBoot.log
-	@DOS_QEMU_TIMEOUT=14s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialBoot.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
+test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Testing User-Space Shell..."
+	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialBoot.log shell
 	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty Or Missing Serial Log" && exit 1)
 	@grep -q "DOS - DURGONIX OPERATING SYSTEM" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DOS Banner" && exit 1)
 	@grep -q "\[DOS\] Kernel Entry Reached" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Kernel Entry Marker" && exit 1)
@@ -257,10 +276,18 @@ test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF)
 	@grep -q "\[USER ELF\] Hello From Ring 3 User Space!" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Ring 3 ELF Output" && exit 1)
 	@grep -q "\[DOS USER FAULT\] Fault Originated In Ring 3" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Ring 3 Fault Containment Marker" && exit 1)
 	@grep -q "\[DOS USER TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing User Mode Test Pass Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 9 User Mode And System Calls Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 9 Marker" && exit 1)
+	@grep -q "\[DOS\] Launching User-Space Shell (/System/Shell.elf)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Shell Launch Marker" && exit 1)
+	@grep -q "\[DOS SHELL\] Started In Ring 3" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Ring 3 Shell Banner" && exit 1)
+	@grep -q "\[DOS SHELL\] Child Process Faulted.*Shell Recovered Safely" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Shell Fault Recovery Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 10 User-Space Runtime And Shell Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 10 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 9 Serial Boot, Drivers, DFS V1, And Ring 3 Syscalls Verified."
+	@echo "[DOS TEST] PASS: Milestone 10 User-Space Runtime, Interactive Shell, And Fault Isolation Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
+
+test-reboot: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialReboot.log reboot
+	@grep -q "\[DOS POWER\] Reboot Requested Via System Call" $(BUILD_DIR)/SerialReboot.log || (cat $(BUILD_DIR)/SerialReboot.log && echo "[DOS TEST] FAIL: Missing Reboot Marker" && exit 1)
 
 test-exception:
 	@echo "[DOS TEST] Building Fault-Injection Kernel (#UD)..."
@@ -296,7 +323,7 @@ test-pagefault:
 	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 	rm -rf $(LIMINE_DIR)

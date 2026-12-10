@@ -33,8 +33,14 @@ System Calls Use The `x86_64` `SYSCALL`/`SYSRET` Instructions Configured Through
 |---|---|---|---|
 | `0` | `SYS_ABI_VERSION` | `uint64_t sys_abi_version(void)` | Returns `1` |
 | `1` | `SYS_GETPID` | `uint64_t sys_getpid(void)` | Returns Active User Process ID |
-| `2` | `SYS_WRITE` | `int64_t sys_write(uint64_t fd, const void *buf, uint64_t len)` | Validates User Buffer Pages And Writes To Serial Console (`fd = 1`) |
-| `3` | `SYS_EXIT` | `void sys_exit(int64_t status)` | Exits User Process Cleanly And Returns Control To Kernel |
+| `2` | `SYS_WRITE` | `int64_t sys_write(uint64_t fd, const void *buf, uint64_t len)` | Validates User Buffer Pages And Writes To Serial Console (`fd = 1` Or `2`) |
+| `3` | `SYS_EXIT` | `void sys_exit(int64_t status)` | Exits User Process Cleanly And Returns Control To Parent Process Or Kernel |
+| `4` | `SYS_READ` | `int64_t sys_read(uint64_t fd, void *buf, uint64_t len)` | Reads Available Bytes From Console Input (`fd = 0`: PS/2 Keyboard Or COM1 RX) |
+| `5` | `SYS_MEMINFO` | `int64_t sys_meminfo(DosMemInfo *info)` | Writes Physical Memory, Kernel Heap, And Uptime Metrics To Validated User Struct |
+| `6` | `SYS_REBOOT` | `void sys_reboot(void)` | Performs Clean Hardware Reset Via `q35` Reset Control (`0xCF9`), `8042`, Or Triple-Fault |
+| `7` | `SYS_EXEC` | `int64_t sys_exec(const char *path, DosProcessStatus *status)` | Executes A Child ELF64 Binary From `DFS V1` In An Isolated Address Space And Returns Exit/Fault Status |
+| `8` | `SYS_FS_LIST` | `int64_t sys_fs_list(const char *path, DosDirEntry *entries, uint64_t max_entries)` | Lists `DFS V1` Directory Entries Into Validated User Buffer |
+| `9` | `SYS_FS_READ` | `int64_t sys_fs_read(const char *path, void *buf, uint64_t max_bytes)` | Reads File Contents From `DFS V1` Into Validated User Buffer |
 
 ## User Pointer Validation Rules
 

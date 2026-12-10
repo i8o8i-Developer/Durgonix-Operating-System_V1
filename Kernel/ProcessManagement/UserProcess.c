@@ -132,7 +132,10 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
     }
 
     uint64_t kstack_top = (uint64_t)(uintptr_t)kstack_base + USER_KERNEL_STACK_SZ;
+    ActiveUserProcess *saved_parent = g_active_process;
     uint64_t saved_rsp0 = gdt_get_kernel_stack();
+    uint64_t saved_syscall_rsp = g_syscall_kernel_rsp;
+
     gdt_set_kernel_stack(kstack_top);
     g_syscall_kernel_rsp = kstack_top;
     g_active_process = &proc;
@@ -148,11 +151,8 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
     (void)vmm_switch_address_space(&proc.address_space);
     int64_t exit_code = user_mode_enter(load_result.entry_point, USER_STACK_TOP_ADDR, &proc.kernel_return_rsp);
 
-    /* Ensure Kernel Address Space And Descriptor State Are Restored Cleanly. */
+    /* Ensure Kernel Address Space Is Active Before Releasing Child Address Space And Stacks. */
     (void)vmm_switch_address_space(vmm_get_kernel_address_space());
-    g_active_process = NULL;
-    g_syscall_kernel_rsp = 0ULL;
-    gdt_set_kernel_stack(saved_rsp0);
 
     kfree(kstack_base);
     for (uint32_t i = 0U; i < USER_STACK_PAGE_COUNT; i++) {
@@ -160,6 +160,14 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
     }
     elf64_release_loaded_frames(&load_result);
     vmm_destroy_address_space(&proc.address_space);
+
+    /* Restore Parent Process Context And Address Space (Or Kernel Defaults If Top-Level). */
+    g_active_process = saved_parent;
+    g_syscall_kernel_rsp = saved_syscall_rsp;
+    gdt_set_kernel_stack(saved_rsp0);
+    if (saved_parent != NULL) {
+        (void)vmm_switch_address_space(&saved_parent->address_space);
+    }
 
     result.launched = true;
     result.terminated_by_fault = proc.terminated_by_fault;

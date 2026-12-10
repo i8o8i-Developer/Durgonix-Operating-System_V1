@@ -1,4 +1,7 @@
 #include "Serial.h"
+#include "CpuControl.h"
+#include "Idt.h"
+#include "Pic.h"
 #include "PortIO.h"
 
 #include <stddef.h>
@@ -20,8 +23,33 @@
 
 #define SERIAL_LOOPBACK_PROBE_BYTE    0xAEU
 #define SERIAL_TX_SPIN_LIMIT          1000000U
+#define SERIAL_RX_BUFFER_CAPACITY     512U
+#define UART_IER_RX_DATA_AVAILABLE    0x01U
 
 static bool g_serial_ready = false;
+static char g_serial_rx_buffer[SERIAL_RX_BUFFER_CAPACITY];
+static volatile size_t g_serial_rx_head = 0U;
+static volatile size_t g_serial_rx_tail = 0U;
+
+static void serial_push_rx_byte(char byte_value) {
+    size_t next_head = (g_serial_rx_head + 1U) % SERIAL_RX_BUFFER_CAPACITY;
+    if (next_head == g_serial_rx_tail) {
+        return;
+    }
+    g_serial_rx_buffer[g_serial_rx_head] = byte_value;
+    g_serial_rx_head = next_head;
+}
+
+static void serial_irq_handler(const InterruptFrame *frame) {
+    (void)frame;
+    if (!g_serial_ready) {
+        return;
+    }
+    while ((port_in_u8(UART_LINE_STATUS_REG(COM1_BASE_PORT)) & UART_LSR_DATA_READY) != 0U) {
+        char ch = (char)port_in_u8(UART_DATA_REG(COM1_BASE_PORT));
+        serial_push_rx_byte(ch);
+    }
+}
 
 static void serial_wait_transmit_ready(void) {
     for (uint32_t spin = 0; spin < SERIAL_TX_SPIN_LIMIT; spin++) {
@@ -54,12 +82,19 @@ bool serial_initialize(void) {
 
     /* Switch To Normal Operational Mode Regardless So Best-Effort Output Remains Possible. */
     port_out_u8(UART_MODEM_CTRL_REG(COM1_BASE_PORT), UART_MCR_DTR_RTS_OUT2);
+    g_serial_rx_head = 0U;
+    g_serial_rx_tail = 0U;
     g_serial_ready = true;
     return loopback_ok;
 }
 
 DriverStatus serial_driver_init(void) {
     bool loopback_ok = serial_initialize();
+    if (loopback_ok) {
+        (void)idt_register_irq_handler(4U, serial_irq_handler);
+        pic_unmask_irq(4U);
+        port_out_u8(UART_INT_ENABLE_REG(COM1_BASE_PORT), UART_IER_RX_DATA_AVAILABLE);
+    }
     DriverStatus status = loopback_ok ? DRIVER_STATUS_OK : DRIVER_STATUS_INIT_FAILED;
     driver_registry_record("COM1 UART",
                            "Serial",
@@ -76,11 +111,23 @@ bool serial_try_read_char(char *out_char) {
     if (!g_serial_ready || out_char == NULL) {
         return false;
     }
-    if ((port_in_u8(UART_LINE_STATUS_REG(COM1_BASE_PORT)) & UART_LSR_DATA_READY) == 0U) {
-        return false;
+
+    uint64_t saved_rflags = cpu_save_and_disable_interrupts();
+    if (g_serial_rx_tail != g_serial_rx_head) {
+        *out_char = g_serial_rx_buffer[g_serial_rx_tail];
+        g_serial_rx_tail = (g_serial_rx_tail + 1U) % SERIAL_RX_BUFFER_CAPACITY;
+        cpu_restore_interrupts(saved_rflags);
+        return true;
     }
-    *out_char = (char)port_in_u8(UART_DATA_REG(COM1_BASE_PORT));
-    return true;
+
+    if ((port_in_u8(UART_LINE_STATUS_REG(COM1_BASE_PORT)) & UART_LSR_DATA_READY) != 0U) {
+        *out_char = (char)port_in_u8(UART_DATA_REG(COM1_BASE_PORT));
+        cpu_restore_interrupts(saved_rflags);
+        return true;
+    }
+
+    cpu_restore_interrupts(saved_rflags);
+    return false;
 }
 
 void serial_write_char(char character) {

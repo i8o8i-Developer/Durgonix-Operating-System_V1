@@ -23,6 +23,7 @@
 #include "Syscall.h"
 #include "Timer.h"
 #include "UserModeTest.h"
+#include "UserProcess.h"
 #include "VirtualMemoryManager.h"
 #include "VirtualMemoryTest.h"
 
@@ -160,7 +161,23 @@ void kernel_main(const BootInformation *boot_info) {
     syscall_initialize();
     user_mode_run_self_tests();
 
-    serial_write_line("[DOS] Milestone 9 User Mode And System Calls Initialized");
+    serial_write_line("[DOS] Launching User-Space Shell (/System/Shell.elf)");
+    UserProcessResult shell_res = user_process_run_from_vfs("/System/Shell.elf", 200ULL);
+    if (!shell_res.launched) {
+        KERNEL_PANIC("Failed To Launch User-Space Shell (/System/Shell.elf)");
+    }
+
+    if (shell_res.terminated_by_fault) {
+        serial_write_string("[DOS] User-Space Shell Terminated By CPU Fault Vector=");
+        serial_write_dec_u64(shell_res.fault_vector);
+        serial_write_line("");
+    } else {
+        serial_write_string("[DOS] User-Space Shell Exited Cleanly (Code=");
+        serial_write_dec_u64((uint64_t)shell_res.exit_code);
+        serial_write_line(")");
+    }
+
+    serial_write_line("[DOS] Milestone 10 User-Space Runtime And Shell Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }
