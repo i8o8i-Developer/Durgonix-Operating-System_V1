@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define DOS_BOOT_INFO_MAGIC     0x444F53424F4F5431ULL /* "DOSBOOT1" */
+#define DOS_BOOT_INFO_VERSION   1U
 #define MAX_BOOT_MEMORY_REGIONS 128U
 
 typedef enum FirmwareKind {
@@ -32,9 +34,12 @@ typedef struct PhysicalMemoryRegion {
 } PhysicalMemoryRegion;
 
 typedef struct BootInformation {
-    const char *boot_protocol_name;
-    const char *bootloader_name;
-    const char *bootloader_version;
+    uint64_t magic;
+    uint32_t version;
+    uint32_t struct_size;
+    char boot_protocol_name[64];
+    char bootloader_name[64];
+    char bootloader_version[32];
     FirmwareKind firmware_kind;
     bool has_hhdm;
     uint64_t hhdm_offset;

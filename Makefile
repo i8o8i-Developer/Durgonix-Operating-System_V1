@@ -13,12 +13,13 @@ XORRISO := xorriso
 BUILD_DIR   := Build
 OBJ_DIR     := $(BUILD_DIR)/Obj
 ISO_ROOT    := $(BUILD_DIR)/IsoRoot
-LIMINE_DIR  := $(BUILD_DIR)/Limine
-LIMINE_CLI  := $(LIMINE_DIR)/limine
+ESP_IMG     := $(BUILD_DIR)/EfiBoot.img
 
 KERNEL_ELF    := $(BUILD_DIR)/Kernel.elf
+UEFI_BOOT_EFI := $(BUILD_DIR)/BOOTX64.EFI
 ISO_IMAGE     := $(BUILD_DIR)/DOSV1.iso
 TEST_DISK     := $(BUILD_DIR)/TestDisk.img
+BOOT_DISK_IMG := $(BUILD_DIR)/DOSBootableDisk.img
 MAKE_DFS_TOOL := $(BUILD_DIR)/MakeDfsImage
 USER_HELLO_ELF := $(BUILD_DIR)/HelloUser.elf
 USER_FAULT_ELF := $(BUILD_DIR)/FaultUser.elf
@@ -29,7 +30,7 @@ LINKER_LD     := Kernel/Linker.ld
 USER_LINKER_LD := Userland/UserLinker.ld
 
 C_SOURCES := \
-	Kernel/Architecture/X86_64/Boot/LimineAdapter.c \
+	Kernel/Architecture/X86_64/Boot/DosBootAdapter.c \
 	Kernel/Architecture/X86_64/CPU/Cpuid.c \
 	Kernel/Architecture/X86_64/CPU/Gdt.c \
 	Kernel/Architecture/X86_64/Interrupts/Exceptions.c \
@@ -114,7 +115,6 @@ CFLAGS := \
 	-Wconversion \
 	-IKernel/Include \
 	-IKernel/Architecture/X86_64/Include \
-	-IBoot/Limine \
 	-MMD \
 	-MP \
 	$(EXTRA_CFLAGS)
@@ -129,17 +129,21 @@ LDFLAGS := \
 	-z noexecstack \
 	-T $(LINKER_LD)
 
-.PHONY: all kernel iso run debug test test-reboot test-exception test-pagefault clean distclean check-tools
+.PHONY: all kernel bootloader iso boot-disk run debug test test-reboot test-boot-fail test-disk-boot test-exception test-pagefault clean distclean check-tools
 
-all: $(ISO_IMAGE)
+all: $(ISO_IMAGE) $(BOOT_DISK_IMG)
 
 kernel: $(KERNEL_ELF)
 
+bootloader: $(UEFI_BOOT_EFI)
+
 iso: $(ISO_IMAGE)
+
+boot-disk: $(BOOT_DISK_IMG)
 
 check-tools:
 	@missing=0; \
-	for tool in $(CC) $(AS) $(LD) $(XORRISO) qemu-system-x86_64 gdb; do \
+	for tool in $(CC) $(AS) $(LD) $(XORRISO) qemu-system-x86_64 gdb mkfs.fat mmd mcopy sgdisk; do \
 		if ! command -v "$$tool" >/dev/null 2>&1; then \
 			echo "[DOS BUILD] Missing Tool: $$tool"; \
 			missing=1; \
@@ -164,29 +168,67 @@ $(KERNEL_ELF): $(OBJECTS) $(LINKER_LD)
 	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
 	@echo "[DOS BUILD] Linked Freestanding Kernel: $@"
 
-$(LIMINE_CLI):
-	@mkdir -p $(LIMINE_DIR)
-	git clone --depth=1 --branch=v9.x-binary https://github.com/limine-bootloader/limine.git $(LIMINE_DIR)
-	$(MAKE) -C $(LIMINE_DIR)
+UEFI_CFLAGS := \
+	-std=c11 \
+	-ffreestanding \
+	-fno-ident \
+	-fno-asynchronous-unwind-tables \
+	-fno-stack-protector \
+	-fno-stack-check \
+	-fno-jump-tables \
+	-mno-stack-arg-probe \
+	-fno-lto \
+	-fpic \
+	-fshort-wchar \
+	-mabi=ms \
+	-mno-red-zone \
+	-mno-mmx \
+	-mno-sse \
+	-mno-sse2 \
+	-fcf-protection=none \
+	-m64 \
+	-O2 \
+	-Wall \
+	-Wextra \
+	-Werror \
+	-Wshadow \
+	-Wconversion \
+	-IKernel/Include \
+	-IBoot/Uefi
 
-$(ISO_IMAGE): $(KERNEL_ELF) $(LIMINE_CLI) Boot/Limine/limine.conf
+$(OBJ_DIR)/Boot/Uefi/UefiBoot.c.o: Boot/Uefi/UefiBoot.c Boot/Uefi/UefiSpec.h Kernel/Include/BootInfo.h
+	@mkdir -p $(dir $@)
+	$(CC) $(UEFI_CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/Boot/Uefi/BootJump.asm.o: Boot/Uefi/BootJump.asm
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS) $< -o $@
+
+$(UEFI_BOOT_EFI): $(OBJ_DIR)/Boot/Uefi/UefiBoot.c.o $(OBJ_DIR)/Boot/Uefi/BootJump.asm.o
+	@mkdir -p $(dir $@)
+	$(LD) -m i386pep --subsystem=10 --image-base=0x100000 -e efi_main $(OBJ_DIR)/Boot/Uefi/BootJump.asm.o $(OBJ_DIR)/Boot/Uefi/UefiBoot.c.o -o $@
+	@echo "[DOS BUILD] Linked Custom PE32+ UEFI Bootloader: $@"
+
+$(ESP_IMG): $(KERNEL_ELF) $(UEFI_BOOT_EFI)
+	@mkdir -p $(dir $@)
+	dd if=/dev/zero of=$(ESP_IMG) bs=1M count=8 status=none
+	mkfs.fat -F 12 -n "DOS_BOOT" $(ESP_IMG) >/dev/null
+	mmd -i $(ESP_IMG) ::/EFI ::/EFI/BOOT ::/boot
+	mcopy -i $(ESP_IMG) $(UEFI_BOOT_EFI) ::/EFI/BOOT/BOOTX64.EFI
+	mcopy -i $(ESP_IMG) $(KERNEL_ELF) ::/boot/Kernel.elf
+	mcopy -i $(ESP_IMG) $(KERNEL_ELF) ::/boot/Kernel.bak
+
+$(ISO_IMAGE): $(ESP_IMG) $(KERNEL_ELF) $(UEFI_BOOT_EFI)
 	@rm -rf $(ISO_ROOT)
-	@mkdir -p $(ISO_ROOT)/boot/limine $(ISO_ROOT)/EFI/BOOT
+	@mkdir -p $(ISO_ROOT)/boot $(ISO_ROOT)/EFI/BOOT
+	cp $(ESP_IMG) $(ISO_ROOT)/boot/EfiBoot.img
 	cp $(KERNEL_ELF) $(ISO_ROOT)/boot/Kernel.elf
-	cp Boot/Limine/limine.conf $(ISO_ROOT)/boot/limine/limine.conf
-	cp $(LIMINE_DIR)/limine-bios.sys $(ISO_ROOT)/boot/limine/
-	cp $(LIMINE_DIR)/limine-bios-cd.bin $(ISO_ROOT)/boot/limine/
-	cp $(LIMINE_DIR)/limine-uefi-cd.bin $(ISO_ROOT)/boot/limine/
-	cp $(LIMINE_DIR)/BOOTX64.EFI $(ISO_ROOT)/EFI/BOOT/
-	@if [ -f $(LIMINE_DIR)/BOOTIA32.EFI ]; then cp $(LIMINE_DIR)/BOOTIA32.EFI $(ISO_ROOT)/EFI/BOOT/; fi
-	$(XORRISO) -as mkisofs -R -r -J \
-		-b boot/limine/limine-bios-cd.bin \
-		-no-emul-boot -boot-load-size 4 -boot-info-table -hfsplus \
-		-apm-block-size 2048 --efi-boot boot/limine/limine-uefi-cd.bin \
-		-efi-boot-part --efi-boot-image --protective-msdos-label \
+	cp $(UEFI_BOOT_EFI) $(ISO_ROOT)/EFI/BOOT/BOOTX64.EFI
+	$(XORRISO) -as mkisofs -R -J \
+		-e boot/EfiBoot.img -no-emul-boot \
+		-isohybrid-gpt-basdat \
 		$(ISO_ROOT) -o $(ISO_IMAGE)
-	$(LIMINE_CLI) bios-install $(ISO_IMAGE)
-	@echo "[DOS BUILD] Created Bootable Image: $@"
+	@echo "[DOS BUILD] Created Self-Hosted UEFI ISO (No Limine): $@"
 
 USER_CFLAGS := \
 	-std=c11 \
@@ -276,6 +318,9 @@ $(TEST_DISK): $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_EL
 	@mkdir -p $(BUILD_DIR)
 	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF)
 
+$(BOOT_DISK_IMG): $(KERNEL_ELF) $(UEFI_BOOT_EFI) $(TEST_DISK) Scripts/InstallDOS.sh
+	./Scripts/InstallDOS.sh --target $(BOOT_DISK_IMG) --kernel $(KERNEL_ELF) --efi $(UEFI_BOOT_EFI) --dfs $(TEST_DISK) --confirm-disposable-file
+
 run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
 
@@ -287,7 +332,10 @@ test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_N
 	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Testing User-Space Shell..."
 	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialBoot.log shell
 	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty Or Missing Serial Log" && exit 1)
+	@grep -q "\[DOS BOOTLOADER\] DOS Custom UEFI Bootloader V1.0.0 Started (No Limine)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Custom Bootloader Banner" && exit 1)
 	@grep -q "DOS - DURGONIX OPERATING SYSTEM" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DOS Banner" && exit 1)
+	@grep -q "\[DOS\] Boot Protocol: DOS Boot Protocol V1" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing DOS Boot Protocol Marker" && exit 1)
+	@grep -q "\[DOS\] Bootloader: DOS UEFI Bootloader 1.0.0" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Custom Bootloader ID Marker" && exit 1)
 	@grep -q "\[DOS\] Kernel Entry Reached" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Kernel Entry Marker" && exit 1)
 	@grep -q "\[DOS\] Serial Console Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Serial Marker" && exit 1)
 	@grep -q "\[DOS\] Boot Protocol Data Received" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Boot Protocol Marker" && exit 1)
@@ -321,10 +369,31 @@ test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_N
 	@grep -q "\[DOS DESKTOP\] Rendered Windows, Shapes, Text, And Cursor (PixelVerify=PASS)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Desktop Pixel Verify Marker" && exit 1)
 	@grep -q "\[DOS DESKTOP\] Input Event Routed To Active Window (Events=3, ActiveWin=1, Clicks=1)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Desktop Input Routing Marker" && exit 1)
 	@grep -q "\[DOS SHELL\] Child Process Faulted.*Shell Recovered Safely" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Shell Fault Recovery Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 12 Graphics And Desktop Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 12 Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 13 Custom Bootloader And Installation Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 13 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 12 Graphics, Input Routing, And Desktop Utilities Verified."
+	@echo "[DOS TEST] PASS: Milestone 13 Self-Hosted UEFI Bootloader, Shell, Net, And Desktop Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
+
+test-boot-fail: $(UEFI_BOOT_EFI)
+	@echo "[DOS TEST] Verifying Bootloader Recoverable Diagnostic On Missing Kernel..."
+	@rm -f $(BUILD_DIR)/FailEsp.img $(BUILD_DIR)/SerialBootFail.log
+	@dd if=/dev/zero of=$(BUILD_DIR)/FailEsp.img bs=1M count=4 status=none
+	@mkfs.fat -F 12 -n "DOS_FAIL" $(BUILD_DIR)/FailEsp.img >/dev/null
+	@mmd -i $(BUILD_DIR)/FailEsp.img ::/EFI ::/EFI/BOOT
+	@mcopy -i $(BUILD_DIR)/FailEsp.img $(UEFI_BOOT_EFI) ::/EFI/BOOT/BOOTX64.EFI
+	@OVMF_BIN=$$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd 2>/dev/null | head -n1); \
+	timeout 12s qemu-system-x86_64 -machine q35 -cpu qemu64 -m 256M -drive "if=pflash,format=raw,readonly=on,file=$${OVMF_BIN}" -drive "file=$(BUILD_DIR)/FailEsp.img,format=raw,if=ide" -display none -no-reboot -no-shutdown -serial file:$(BUILD_DIR)/SerialBootFail.log || true
+	@grep -qF '[DOS BOOTLOADER] RECOVERABLE ERROR: Missing \boot\Kernel.elf And \boot\Kernel.bak' $(BUILD_DIR)/SerialBootFail.log || (cat $(BUILD_DIR)/SerialBootFail.log && echo "[DOS TEST] FAIL: Missing Recoverable Boot Diagnostic" && exit 1)
+	@echo "[DOS TEST] PASS: Bootloader Produced Recoverable Missing-Kernel Diagnostic."
+
+test-disk-boot: $(BOOT_DISK_IMG)
+	@echo "[DOS TEST] Verifying Direct GPT Bootable Disk Image Boot In OVMF..."
+	@rm -f $(BUILD_DIR)/SerialDiskBoot.log
+	@OVMF_BIN=$$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd 2>/dev/null | head -n1); \
+	timeout 10s qemu-system-x86_64 -machine q35 -cpu qemu64 -m 256M -drive "if=pflash,format=raw,readonly=on,file=$${OVMF_BIN}" -drive "file=$(BOOT_DISK_IMG),format=raw,if=none,id=dosdisk" -device "ide-hd,drive=dosdisk,bus=ide.0" -display none -no-reboot -no-shutdown -serial file:$(BUILD_DIR)/SerialDiskBoot.log || true
+	@grep -q "\[DOS BOOTLOADER\] DOS Custom UEFI Bootloader V1.0.0 Started (No Limine)" $(BUILD_DIR)/SerialDiskBoot.log || (cat $(BUILD_DIR)/SerialDiskBoot.log && echo "[DOS TEST] FAIL: GPT Disk Did Not Boot Custom UEFI Bootloader" && exit 1)
+	@grep -q "\[DOS\] Bootloader: DOS UEFI Bootloader 1.0.0" $(BUILD_DIR)/SerialDiskBoot.log || (cat $(BUILD_DIR)/SerialDiskBoot.log && echo "[DOS TEST] FAIL: GPT Disk Kernel Handoff Failed" && exit 1)
+	@echo "[DOS TEST] PASS: Direct Bootable GPT Disk Image Verified In OVMF."
 
 test-reboot: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF)
 	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF)
@@ -365,9 +434,8 @@ test-pagefault:
 	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(UEFI_BOOT_EFI) $(ESP_IMG) $(ISO_IMAGE) $(TEST_DISK) $(BOOT_DISK_IMG) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(BUILD_DIR)/FailEsp.img $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialBootFail.log $(BUILD_DIR)/SerialDiskBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
-	rm -rf $(LIMINE_DIR)
 
 -include $(DEPS)

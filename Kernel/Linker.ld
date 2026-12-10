@@ -8,10 +8,9 @@ ENTRY(kernel_entry)
 
 PHDRS
 {
-    limine_requests PT_LOAD FLAGS(4); /* PF_R */
-    text            PT_LOAD FLAGS(5); /* PF_R | PF_X */
-    rodata          PT_LOAD FLAGS(4); /* PF_R */
-    data            PT_LOAD FLAGS(6); /* PF_R | PF_W */
+    text   PT_LOAD FLAGS(5); /* PF_R | PF_X */
+    rodata PT_LOAD FLAGS(4); /* PF_R */
+    data   PT_LOAD FLAGS(6); /* PF_R | PF_W */
 }
 
 SECTIONS
@@ -19,14 +18,6 @@ SECTIONS
     /* Standard Higher-Half Kernel Virtual Base (-mcmodel=kernel). */
     . = 0xffffffff80000000;
     kernel_virtual_start = .;
-
-    .limine_requests : {
-        KEEP(*(.limine_requests_start))
-        KEEP(*(.limine_requests))
-        KEEP(*(.limine_requests_end))
-    } :limine_requests
-
-    . = ALIGN(CONSTANT(MAXPAGESIZE));
 
     .text : {
         *(.text .text.*)

@@ -71,12 +71,12 @@ void kernel_main(const BootInformation *boot_info) {
     serial_write_line("[DOS] Boot Protocol Data Received");
 
     serial_write_string("[DOS] Boot Protocol: ");
-    serial_write_line((boot_info->boot_protocol_name != NULL) ? boot_info->boot_protocol_name : "Unknown");
+    serial_write_line((boot_info->boot_protocol_name[0] != '\0') ? boot_info->boot_protocol_name : "Unknown");
 
     serial_write_string("[DOS] Bootloader: ");
-    serial_write_string((boot_info->bootloader_name != NULL) ? boot_info->bootloader_name : "Unknown");
+    serial_write_string((boot_info->bootloader_name[0] != '\0') ? boot_info->bootloader_name : "Unknown");
     serial_write_string(" ");
-    serial_write_line((boot_info->bootloader_version != NULL) ? boot_info->bootloader_version : "");
+    serial_write_line((boot_info->bootloader_version[0] != '\0') ? boot_info->bootloader_version : "");
 
     serial_write_string("[DOS] Firmware: ");
     serial_write_line(firmware_kind_to_string(boot_info->firmware_kind));
@@ -191,7 +191,7 @@ void kernel_main(const BootInformation *boot_info) {
         serial_write_line(")");
     }
 
-    serial_write_line("[DOS] Milestone 12 Graphics And Desktop Initialized");
+    serial_write_line("[DOS] Milestone 13 Custom Bootloader And Installation Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

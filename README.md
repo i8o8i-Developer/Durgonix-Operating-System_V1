@@ -23,6 +23,7 @@ An Independently Designed 64-Bit Monolithic Operating System Kernel For The `x86
 - **Milestone 10 — User-Space Runtime And Shell:** Completed And Verified. Built Freestanding Ring 3 User-Space C Runtime (`Userland/Runtime/Crt0.asm`, `DosUserRuntime.c`), Expanded System Call ABI V1 (`SYS_READ`, `SYS_MEMINFO`, `SYS_REBOOT`, `SYS_EXEC`, `SYS_FS_LIST`, `SYS_FS_READ`), Enabled `IRQ4` COM1 RX Ring Buffering + Nested `UserProcess` Support, And Implemented User-Space Interactive Shell (`/System/Shell.elf`) With Built-In Commands (`help`, `clear`, `meminfo`, `ls`, `cat`, `run`, `pid`, `echo`, `reboot`, `exit`) And Child Fault Recovery Verified In QEMU (`make test` + `make test-reboot`).
 - **Milestone 11 — Networking And Advanced Drivers:** Completed And Verified. Implemented Abstract `NetDevice`, Intel `82540EM`/`82574L` NIC Driver (`E1000Net.c`), `MC146818` CMOS RTC Driver (`RtcClock.c`), Layered Protocol Stack (`Ethernet`, `ARP`, `IPv4`/`ICMP`, `UDP`, `TCP`, `DNS`, And `Socket` Handles), Networking Syscalls (`SYS_NET_*`, `SYS_RTC_TIME`), Shell Commands (`netinfo`, `ping`, `rtc`), And Ring 3 Packet Exchange (`/System/NetTest.elf`) Verified Across Controlled QEMU SLIRP Network.
 - **Milestone 12 — Graphics And Desktop:** Completed And Verified. Implemented Kernel `Linear Framebuffer` Mapping (`Framebuffer.c`), `i8042` `IRQ12` PS/2 Mouse (`Ps2Mouse.c`), Unified `DosInputEvent` Stream (`InputEvent.c`), Minimal Graphics/Input Syscalls (`SYS_GFX_INFO`, `SYS_GFX_MAP`, `SYS_INPUT_POLL`), User-Space `32`-BPP Drawing + `8x8` Font (`DosGfx.c`, `DosFont8x8.h`), And User-Space Window Manager / GUI Toolkit / Desktop Utilities (`/System/Desktop.elf` Launched Via `desktop`), Verified For Pixel Output And Input Event Routing In QEMU.
+- **Milestone 13 — Custom Bootloader And Installation:** Completed And Verified. Built Freestanding Self-Hosted PE32+ UEFI Bootloader (`Boot/Uefi/UefiBoot.c` + `Boot/Uefi/BootJump.asm` -> `BOOTX64.EFI`), Replaced Limine With Versioned **DOS Boot Protocol V1** (`DosBootAdapter.c` + `BootInfo.h` Magic/Version Validation), Implemented `\boot\Kernel.bak` Recovery & Missing-Kernel Diagnostics, Added Safe Disk Installer (`Scripts/InstallDOS.sh`) Generating GPT Bootable Disk (`Build/DOSBootableDisk.img`) + Self-Hosted ISO (`Build/DOSV1.iso`), And Verified All Suites In QEMU (`make test`, `make test-boot-fail`, `make test-disk-boot`, `make test-reboot`, `make test-pagefault`, `make test-exception`).
 
 ## Prerequisites (Ubuntu 24.04 WSL2)
 
@@ -39,15 +40,19 @@ See [DevelopmentEnvironment.md](Documentation/DevelopmentEnvironment.md) For Exa
 Run All Build And Emulator Commands From Inside The `DOS/` Directory Within WSL2 (`Ubuntu-24.04`):
 
 ```bash
-make clean    # Remove Build Artifacts
-make          # Build Kernel.elf And Bootable UEFI/BIOS ISO (Build/DOSV1.iso)
-make kernel   # Build Only The Freestanding Kernel ELF (Build/Kernel.elf)
-make run      # Boot Build/DOSV1.iso In QEMU (UEFI + Serial Stdio)
-make debug    # Boot QEMU Paused With GDB Server On localhost:1234
-make test            # Run Automated QEMU Serial Boot, Drivers, DFS V1, And Shell Verification
-make test-reboot     # Verify User-Space Shell 'reboot' System Call Reset In QEMU
-make test-exception  # Run Deliberate #UD Fault-Injection Test In QEMU
-make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
+make clean          # Remove Build Artifacts
+make                # Build Custom BOOTX64.EFI, Kernel.elf, DOSV1.iso, And DOSBootableDisk.img
+make bootloader     # Build Only The Custom PE32+ UEFI Bootloader (Build/BOOTX64.EFI)
+make kernel         # Build Only The Freestanding Kernel ELF (Build/Kernel.elf)
+make boot-disk      # Build Bootable GPT Disk Image (Build/DOSBootableDisk.img)
+make run            # Boot Build/DOSV1.iso In QEMU (UEFI + Serial Stdio)
+make debug          # Boot QEMU Paused With GDB Server On localhost:1234
+make test           # Run Full Self-Hosted UEFI Boot, Shell, Networking, And Desktop Verification
+make test-boot-fail # Verify Bootloader Recoverable Diagnostic On Missing Kernel Image
+make test-disk-boot # Verify Direct GPT Bootable Disk Image Boot Under OVMF
+make test-reboot    # Verify User-Space Shell 'reboot' System Call Reset In QEMU
+make test-exception # Run Deliberate #UD Fault-Injection Test In QEMU
+make test-pagefault # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 ```
 
 ## Documentation Index
@@ -70,6 +75,7 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/NetworkingArchitecture.md](Documentation/NetworkingArchitecture.md) — `NetDevice`, `E1000`/`E1000E`, Layered IPv4/UDP/TCP/DNS Stack, And Socket Syscalls
 - [Documentation/HardwareSupportMatrix.md](Documentation/HardwareSupportMatrix.md) — Supported QEMU `q35` Hardware Baseline And Explicit Non-Claims Matrix
 - [Documentation/GraphicsAndDesktop.md](Documentation/GraphicsAndDesktop.md) — Linear Framebuffer Mapping, Unified Input Events, And User-Space Desktop Architecture
+- [Documentation/BootAndInstallation.md](Documentation/BootAndInstallation.md) — Bootable Images, Recovery Workflow, Safe Disk Installer, And Hardware Scope
 - [Documentation/Decisions/0001-InitialBootStrategy.md](Documentation/Decisions/0001-InitialBootStrategy.md) — Initial Bootloader Architecture Decision Record
 - [Documentation/Decisions/0002-GdtAndIdtModel.md](Documentation/Decisions/0002-GdtAndIdtModel.md) — Kernel GDT, TSS, And IDT Exception Model Decision Record
 - [Documentation/Decisions/0003-PhysicalMemoryAllocator.md](Documentation/Decisions/0003-PhysicalMemoryAllocator.md) — Physical Page Frame Bitmap Allocator Decision Record
@@ -82,3 +88,4 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/Decisions/0010-UserRuntimeAndShellModel.md](Documentation/Decisions/0010-UserRuntimeAndShellModel.md) — User-Space C Runtime, Nested `SYS_EXEC`, And Ring 3 Interactive Shell Decision Record
 - [Documentation/Decisions/0011-NetworkStackAndDriverMatrix.md](Documentation/Decisions/0011-NetworkStackAndDriverMatrix.md) — Intel `E1000`/`E1000E` NIC, Protocol Stack, And Hardware Support Matrix Decision Record
 - [Documentation/Decisions/0012-FramebufferAndUserDesktop.md](Documentation/Decisions/0012-FramebufferAndUserDesktop.md) — Linear Framebuffer Mapping, Unified Input, And User-Space Desktop Decision Record
+- [Documentation/Decisions/0013-CustomUefiBootProtocol.md](Documentation/Decisions/0013-CustomUefiBootProtocol.md) — Custom PE32+ UEFI Bootloader And DOS Boot Protocol V1 Decision Record

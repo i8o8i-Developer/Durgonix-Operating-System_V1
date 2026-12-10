@@ -4,7 +4,7 @@
 
 **DOS — Durgonix Operating System V1** Is A Monolithic `x86_64` Kernel Designed With Strict Separation Between Architecture-Specific Code, Bootloader Protocol Adapters, Hardware Drivers, And Architecture-Neutral Kernel Logic.
 
-## Current Layered Architecture (Milestone 12)
+## Current Layered Architecture (Milestone 13 — Complete V1 Stack)
 
 ```text
 +-------------------------------------------------------+
@@ -13,13 +13,14 @@
                            |
                            v
 +-------------------------------------------------------+
-|      Temporary Bootloader (Limine v9.x Boot Protocol) |
+|      Custom UEFI Bootloader (Boot/Uefi/BOOTX64.EFI)     |
+|        Zero Third-Party Bootloader (DOS Boot V1)        |
 +-------------------------------------------------------+
                            |
                            v
 +-------------------------------------------------------+
 |   Boot Protocol Adapter (Kernel/Architecture/X86_64/  |
-|                Boot/Entry.asm + LimineAdapter.c)      |
+|               Boot/Entry.asm + DosBootAdapter.c)      |
 +-------------------------------------------------------+
                            |
                            v  BootInformation (Bootloader-Agnostic)
@@ -73,6 +74,6 @@
 
 ## Key Architectural Boundaries
 
-1. **Bootloader Isolation:** Only `Kernel/Architecture/X86_64/Boot/LimineAdapter.c` Includes `limine.h`. It Translates Limine Responses Into A Kernel-Owned `BootInformation` Structure Defined In `Kernel/Include/BootInfo.h`. Replacing Limine With A Custom UEFI Bootloader In Milestone 13 Will Only Require Replacing This Adapter.
+1. **Bootloader Isolation & Self-Hosting:** `Boot/Uefi/UefiBoot.c` And `Boot/Uefi/BootJump.asm` Form A Freestanding PE32+ UEFI Application (`BOOTX64.EFI`) Producing The Versioned `BootInformation` (`DOS Boot Protocol V1`) Structure Validated By `Kernel/Architecture/X86_64/Boot/DosBootAdapter.c`. No Third-Party Bootloader Remains In The Stack.
 2. **Architecture Isolation:** Low-Level `x86_64` Assembly (`Entry.asm`) And Port I/O Primitives (`PortIO.h`) Live Under `Kernel/Architecture/X86_64/`.
 3. **Freestanding Contract:** Kernel Code Uses `-ffreestanding -fno-stack-protector -mno-red-zone -mcmodel=kernel` And Implements Its Own `memcpy`, `memset`, `memmove`, And `memcmp` In `Kernel/Core/FreestandingRuntime.c`.
