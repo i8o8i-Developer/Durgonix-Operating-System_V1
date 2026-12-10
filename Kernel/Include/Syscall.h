@@ -19,6 +19,16 @@
 #define SYS_EXEC        7ULL
 #define SYS_FS_LIST     8ULL
 #define SYS_FS_READ     9ULL
+#define SYS_NET_INFO    10ULL
+#define SYS_NET_SOCKET  11ULL
+#define SYS_NET_CONNECT 12ULL
+#define SYS_NET_SEND    13ULL
+#define SYS_NET_RECV    14ULL
+#define SYS_NET_CLOSE   15ULL
+#define SYS_NET_RESOLVE 16ULL
+#define SYS_NET_PING    17ULL
+#define SYS_NET_SET_DNS 18ULL
+#define SYS_RTC_TIME    19ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -33,6 +43,9 @@
 #define DOS_USER_NAME_MAX       56U
 #define DOS_USER_NODE_FILE      1U
 #define DOS_USER_NODE_DIR       2U
+
+#define DOS_SOCK_DGRAM          1U
+#define DOS_SOCK_STREAM         2U
 
 typedef struct DosMemInfo {
     uint64_t total_frames;
@@ -62,6 +75,35 @@ typedef struct DosDirEntry {
     uint32_t reserved;
     char name[DOS_USER_NAME_MAX];
 } DosDirEntry;
+
+typedef struct DosNetInfo {
+    uint32_t local_ip;
+    uint32_t subnet_mask;
+    uint32_t gateway_ip;
+    uint32_t dns_ip;
+    uint16_t dns_port;
+    uint8_t link_up;
+    uint8_t mac[6];
+    uint8_t reserved[3];
+    uint64_t tx_packets;
+    uint64_t rx_packets;
+} DosNetInfo;
+
+typedef struct DosNetEndpoint {
+    uint32_t ipv4;
+    uint16_t port;
+    uint16_t reserved;
+} DosNetEndpoint;
+
+typedef struct DosRtcTime {
+    uint16_t year;
+    uint8_t month;
+    uint8_t day;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t second;
+    uint8_t reserved;
+} DosRtcTime;
 
 /* Must Match Exact Register Push Order In UserEntry.asm (syscall_entry). */
 typedef struct SyscallFrame {

@@ -5,6 +5,7 @@
 #include "KernelHeap.h"
 #include "PhysicalMemoryManager.h"
 #include "Serial.h"
+#include "Socket.h"
 #include "Vfs.h"
 
 #include <stddef.h>
@@ -153,6 +154,7 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
 
     /* Ensure Kernel Address Space Is Active Before Releasing Child Address Space And Stacks. */
     (void)vmm_switch_address_space(vmm_get_kernel_address_space());
+    socket_release_by_pid(process_id);
 
     kfree(kstack_base);
     for (uint32_t i = 0U; i < USER_STACK_PAGE_COUNT; i++) {

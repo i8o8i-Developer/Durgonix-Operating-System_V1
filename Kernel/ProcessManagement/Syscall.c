@@ -2,14 +2,19 @@
 #include "ArchTypes.h"
 #include "CpuControl.h"
 #include "Cpuid.h"
+#include "Dns.h"
 #include "FreestandingRuntime.h"
 #include "Gdt.h"
+#include "Ipv4.h"
 #include "KernelHeap.h"
 #include "Keyboard.h"
+#include "NetDevice.h"
 #include "Panic.h"
 #include "PhysicalMemoryManager.h"
 #include "PortIO.h"
+#include "RtcClock.h"
 #include "Serial.h"
+#include "Socket.h"
 #include "Timer.h"
 #include "UserProcess.h"
 #include "Vfs.h"
@@ -22,6 +27,7 @@
 #define SYSCALL_MAX_WRITE_CHUNK 4096ULL
 #define SYSCALL_MAX_READ_CHUNK  256ULL
 #define SYSCALL_MAX_FS_READ     4096ULL
+#define SYSCALL_MAX_NET_IO      1024ULL
 #define SYSCALL_MAX_DIR_ENTRIES 32ULL
 
 typedef struct __attribute__((packed)) NullIdtr {
@@ -43,16 +49,11 @@ void syscall_initialize(void) {
     uint64_t efer = cpu_read_msr(IA32_EFER_MSR);
     cpu_write_msr(IA32_EFER_MSR, efer | IA32_EFER_SCE_BIT);
 
-    /*
-     * IA32_STAR[47:32] = Kernel CS (0x08 -> SS=0x10 On SYSCALL)
-     * IA32_STAR[63:48] = Base Selector Before User Data/Code (0x10 -> SS=0x1B, CS=0x23 On SYSRET)
-     */
     uint64_t star = ((uint64_t)GDT_KERNEL_DATA_SELECTOR << 48U) |
                     ((uint64_t)GDT_KERNEL_CODE_SELECTOR << 32U);
     cpu_write_msr(IA32_STAR_MSR, star);
     cpu_write_msr(IA32_LSTAR_MSR, (uint64_t)(uintptr_t)syscall_entry);
 
-    /* Mask IF (Bit 9), DF (Bit 10), TF (Bit 8), And AC (Bit 18) Upon Entering Kernel. */
     uint64_t fmask = (1ULL << 8) | (1ULL << 9) | (1ULL << 10) | (1ULL << 18);
     cpu_write_msr(IA32_FMASK_MSR, fmask);
 
@@ -227,13 +228,11 @@ static void handle_sys_reboot(void) {
     cpu_disable_interrupts();
     serial_write_line("[DOS POWER] Reboot Requested Via System Call; Resetting Platform...");
 
-    /* Attempt Q35 ICH9 PCI Reset Control Register (0xCF9). */
     port_out_u8(0x0CF9U, 0x02U);
     port_io_wait();
     port_out_u8(0x0CF9U, 0x06U);
     port_io_wait();
 
-    /* Attempt 8042 PS/2 Controller CPU Reset Pulse. */
     for (uint32_t spin = 0U; spin < 100000U; spin++) {
         if ((port_in_u8(0x64U) & 0x02U) == 0U) {
             break;
@@ -241,7 +240,6 @@ static void handle_sys_reboot(void) {
     }
     port_out_u8(0x64U, 0xFEU);
 
-    /* Fallback: Triple-Fault Via Null IDT To Force Platform Reset. */
     NullIdtr null_idtr = {0U, 0ULL};
     __asm__ volatile("lidt %0\n\tint3" : : "m"(null_idtr));
     cpu_halt_forever();
@@ -387,6 +385,188 @@ static int64_t handle_sys_fs_read(const ActiveUserProcess *proc,
     return (int64_t)bytes_read;
 }
 
+static int64_t handle_sys_net_info(const ActiveUserProcess *proc, uint64_t user_info_ptr) {
+    if (!syscall_validate_user_buffer(&proc->address_space,
+                                      user_info_ptr,
+                                      sizeof(DosNetInfo),
+                                      true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    NetConfig cfg;
+    ipv4_get_config(&cfg);
+    NetDevice *nic = net_device_get_primary();
+
+    DosNetInfo info;
+    memzero(&info, sizeof(info));
+    info.local_ip = cfg.local_ip;
+    info.subnet_mask = cfg.subnet_mask;
+    info.gateway_ip = cfg.gateway_ip;
+    info.dns_ip = cfg.dns_ip;
+    info.dns_port = cfg.dns_port;
+    if (nic != NULL) {
+        info.link_up = nic->link_up ? 1U : 0U;
+        memcpy(info.mac, nic->mac_addr, sizeof(info.mac));
+        info.tx_packets = nic->tx_packets;
+        info.rx_packets = nic->rx_packets;
+    }
+
+    *(DosNetInfo *)(uintptr_t)user_info_ptr = info;
+    return SYSCALL_OK;
+}
+
+static int64_t handle_sys_net_connect(const ActiveUserProcess *proc,
+                                      int64_t fd,
+                                      uint64_t user_ep_ptr) {
+    if (!syscall_validate_user_buffer(&proc->address_space,
+                                      user_ep_ptr,
+                                      sizeof(DosNetEndpoint),
+                                      false)) {
+        return SYSCALL_ERR_FAULT;
+    }
+    const DosNetEndpoint *ep = (const DosNetEndpoint *)(const void *)(uintptr_t)user_ep_ptr;
+    return socket_connect(fd, proc->process_id, ep->ipv4, ep->port);
+}
+
+static int64_t handle_sys_net_send(const ActiveUserProcess *proc,
+                                   int64_t fd,
+                                   uint64_t user_buf,
+                                   uint64_t length,
+                                   uint64_t user_ep_ptr) {
+    if (length == 0ULL) {
+        return 0LL;
+    }
+    if (length > SYSCALL_MAX_NET_IO) {
+        length = SYSCALL_MAX_NET_IO;
+    }
+    if (!syscall_validate_user_buffer(&proc->address_space, user_buf, length, false)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    uint32_t dst_ip = 0U;
+    uint16_t dst_port = 0U;
+    if (user_ep_ptr != 0ULL) {
+        if (!syscall_validate_user_buffer(&proc->address_space,
+                                          user_ep_ptr,
+                                          sizeof(DosNetEndpoint),
+                                          false)) {
+            return SYSCALL_ERR_FAULT;
+        }
+        const DosNetEndpoint *ep = (const DosNetEndpoint *)(const void *)(uintptr_t)user_ep_ptr;
+        dst_ip = ep->ipv4;
+        dst_port = ep->port;
+    }
+
+    uint8_t kbuf[SYSCALL_MAX_NET_IO];
+    memcpy(kbuf, (const void *)(uintptr_t)user_buf, (size_t)length);
+    return socket_send(fd, proc->process_id, kbuf, (size_t)length, dst_ip, dst_port);
+}
+
+static int64_t handle_sys_net_recv(const ActiveUserProcess *proc,
+                                   int64_t fd,
+                                   uint64_t user_buf,
+                                   uint64_t max_len,
+                                   uint64_t user_ep_ptr) {
+    if (max_len == 0ULL) {
+        return 0LL;
+    }
+    if (max_len > SYSCALL_MAX_NET_IO) {
+        max_len = SYSCALL_MAX_NET_IO;
+    }
+    if (!syscall_validate_user_buffer(&proc->address_space, user_buf, max_len, true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+    if (user_ep_ptr != 0ULL &&
+        !syscall_validate_user_buffer(&proc->address_space,
+                                      user_ep_ptr,
+                                      sizeof(DosNetEndpoint),
+                                      true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    uint8_t kbuf[SYSCALL_MAX_NET_IO];
+    uint32_t src_ip = 0U;
+    uint16_t src_port = 0U;
+    int64_t got = socket_recv(fd,
+                              proc->process_id,
+                              kbuf,
+                              (size_t)max_len,
+                              &src_ip,
+                              &src_port,
+                              3000ULL);
+    if (got > 0LL) {
+        memcpy((void *)(uintptr_t)user_buf, kbuf, (size_t)got);
+        if (user_ep_ptr != 0ULL) {
+            DosNetEndpoint *ep = (DosNetEndpoint *)(void *)(uintptr_t)user_ep_ptr;
+            ep->ipv4 = src_ip;
+            ep->port = src_port;
+            ep->reserved = 0U;
+        }
+    }
+    return got;
+}
+
+static int64_t handle_sys_net_resolve(const ActiveUserProcess *proc,
+                                      uint64_t user_host_ptr,
+                                      uint64_t user_ip_ptr) {
+    char host[128];
+    int64_t host_status = copy_user_cstr(&proc->address_space, user_host_ptr, host, sizeof(host));
+    if (host_status != SYSCALL_OK) {
+        return host_status;
+    }
+    if (!syscall_validate_user_buffer(&proc->address_space, user_ip_ptr, sizeof(uint32_t), true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    uint32_t resolved = 0U;
+    if (!dns_resolve_ipv4(host, &resolved, 2500ULL)) {
+        return SYSCALL_ERR_NOT_FOUND;
+    }
+    *(uint32_t *)(uintptr_t)user_ip_ptr = resolved;
+    return SYSCALL_OK;
+}
+
+static int64_t handle_sys_net_ping(const ActiveUserProcess *proc,
+                                   uint64_t target_ipv4,
+                                   uint64_t user_rtt_ptr) {
+    if (user_rtt_ptr != 0ULL &&
+        !syscall_validate_user_buffer(&proc->address_space, user_rtt_ptr, sizeof(uint32_t), true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    uint32_t rtt = 0U;
+    if (!ipv4_ping((uint32_t)target_ipv4, 2500ULL, &rtt)) {
+        return SYSCALL_ERR_IO;
+    }
+    if (user_rtt_ptr != 0ULL) {
+        *(uint32_t *)(uintptr_t)user_rtt_ptr = rtt;
+    }
+    return SYSCALL_OK;
+}
+
+static int64_t handle_sys_rtc_time(const ActiveUserProcess *proc, uint64_t user_time_ptr) {
+    if (!syscall_validate_user_buffer(&proc->address_space,
+                                      user_time_ptr,
+                                      sizeof(DosRtcTime),
+                                      true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+    RtcDateTime rtc;
+    if (rtc_read_datetime(&rtc) != DRIVER_STATUS_OK) {
+        return SYSCALL_ERR_IO;
+    }
+    DosRtcTime out_t;
+    out_t.year = rtc.year;
+    out_t.month = rtc.month;
+    out_t.day = rtc.day;
+    out_t.hour = rtc.hour;
+    out_t.minute = rtc.minute;
+    out_t.second = rtc.second;
+    out_t.reserved = 0U;
+    *(DosRtcTime *)(uintptr_t)user_time_ptr = out_t;
+    return SYSCALL_OK;
+}
+
 void syscall_dispatch(SyscallFrame *frame) {
     const ActiveUserProcess *proc = user_process_get_active();
     if (frame == NULL || proc == NULL) {
@@ -397,7 +577,6 @@ void syscall_dispatch(SyscallFrame *frame) {
         user_process_abort_from_fault(13ULL);
     }
 
-    /* Preserve Standard User Arithmetic Flags And Enforce IF=1 On SYSRET. */
     frame->user_rflags = (frame->user_rflags & 0x0000000000000CD7ULL) | 0x202ULL;
 
     switch (frame->rax) {
@@ -430,6 +609,37 @@ void syscall_dispatch(SyscallFrame *frame) {
             break;
         case SYS_FS_READ:
             frame->rax = (uint64_t)handle_sys_fs_read(proc, frame->rdi, frame->rsi, frame->rdx);
+            break;
+        case SYS_NET_INFO:
+            frame->rax = (uint64_t)handle_sys_net_info(proc, frame->rdi);
+            break;
+        case SYS_NET_SOCKET:
+            frame->rax = (uint64_t)socket_open((uint32_t)frame->rdi, proc->process_id);
+            break;
+        case SYS_NET_CONNECT:
+            frame->rax = (uint64_t)handle_sys_net_connect(proc, (int64_t)frame->rdi, frame->rsi);
+            break;
+        case SYS_NET_SEND:
+            frame->rax = (uint64_t)handle_sys_net_send(proc, (int64_t)frame->rdi, frame->rsi, frame->rdx, frame->r10);
+            break;
+        case SYS_NET_RECV:
+            frame->rax = (uint64_t)handle_sys_net_recv(proc, (int64_t)frame->rdi, frame->rsi, frame->rdx, frame->r10);
+            break;
+        case SYS_NET_CLOSE:
+            frame->rax = (uint64_t)socket_close((int64_t)frame->rdi, proc->process_id);
+            break;
+        case SYS_NET_RESOLVE:
+            frame->rax = (uint64_t)handle_sys_net_resolve(proc, frame->rdi, frame->rsi);
+            break;
+        case SYS_NET_PING:
+            frame->rax = (uint64_t)handle_sys_net_ping(proc, frame->rdi, frame->rsi);
+            break;
+        case SYS_NET_SET_DNS:
+            ipv4_set_dns_server((uint32_t)frame->rdi, (uint16_t)frame->rsi);
+            frame->rax = (uint64_t)SYSCALL_OK;
+            break;
+        case SYS_RTC_TIME:
+            frame->rax = (uint64_t)handle_sys_rtc_time(proc, frame->rdi);
             break;
         default:
             frame->rax = (uint64_t)SYSCALL_ERR_NOSYS;

@@ -56,6 +56,58 @@ int64_t dos_fs_read(const char *file_path, void *buf, size_t max_bytes) {
                          (uint64_t)max_bytes);
 }
 
+int64_t dos_net_info(DosNetInfo *out_info) {
+    return user_syscall1(SYS_NET_INFO, (uint64_t)(uintptr_t)out_info);
+}
+
+int64_t dos_net_socket(uint32_t socket_type) {
+    return user_syscall1(SYS_NET_SOCKET, (uint64_t)socket_type);
+}
+
+int64_t dos_net_connect(int64_t sock_fd, const DosNetEndpoint *endpoint) {
+    return user_syscall2(SYS_NET_CONNECT, (uint64_t)sock_fd, (uint64_t)(uintptr_t)endpoint);
+}
+
+int64_t dos_net_send(int64_t sock_fd, const void *buf, size_t len, const DosNetEndpoint *opt_dest) {
+    return user_syscall4(SYS_NET_SEND,
+                         (uint64_t)sock_fd,
+                         (uint64_t)(uintptr_t)buf,
+                         (uint64_t)len,
+                         (uint64_t)(uintptr_t)opt_dest);
+}
+
+int64_t dos_net_recv(int64_t sock_fd, void *buf, size_t max_len, DosNetEndpoint *opt_src) {
+    return user_syscall4(SYS_NET_RECV,
+                         (uint64_t)sock_fd,
+                         (uint64_t)(uintptr_t)buf,
+                         (uint64_t)max_len,
+                         (uint64_t)(uintptr_t)opt_src);
+}
+
+int64_t dos_net_close(int64_t sock_fd) {
+    return user_syscall1(SYS_NET_CLOSE, (uint64_t)sock_fd);
+}
+
+int64_t dos_net_resolve(const char *hostname, uint32_t *out_ipv4) {
+    return user_syscall2(SYS_NET_RESOLVE,
+                         (uint64_t)(uintptr_t)hostname,
+                         (uint64_t)(uintptr_t)out_ipv4);
+}
+
+int64_t dos_net_ping(uint32_t target_ipv4, uint32_t *out_rtt_ms) {
+    return user_syscall2(SYS_NET_PING,
+                         (uint64_t)target_ipv4,
+                         (uint64_t)(uintptr_t)out_rtt_ms);
+}
+
+int64_t dos_net_set_dns(uint32_t dns_ipv4, uint16_t dns_port) {
+    return user_syscall2(SYS_NET_SET_DNS, (uint64_t)dns_ipv4, (uint64_t)dns_port);
+}
+
+int64_t dos_rtc_time(DosRtcTime *out_time) {
+    return user_syscall1(SYS_RTC_TIME, (uint64_t)(uintptr_t)out_time);
+}
+
 void *user_memset(void *dest, int value, size_t count) {
     uint8_t *ptr = (uint8_t *)dest;
     for (size_t i = 0U; i < count; i++) {
@@ -75,6 +127,54 @@ void *user_memcpy(void *dest, const void *src, size_t count) {
 
 void user_memzero(void *dest, size_t count) {
     (void)user_memset(dest, 0, count);
+}
+
+int user_memcmp(const void *left, const void *right, size_t count) {
+    const uint8_t *a = (const uint8_t *)left;
+    const uint8_t *b = (const uint8_t *)right;
+    for (size_t i = 0U; i < count; i++) {
+        if (a[i] != b[i]) {
+            return (int)a[i] - (int)b[i];
+        }
+    }
+    return 0;
+}
+
+bool user_parse_ipv4(const char *text, uint32_t *out_ipv4) {
+    if (text == NULL || out_ipv4 == NULL || text[0] == '\0') {
+        return false;
+    }
+    uint32_t octets[4] = {0U, 0U, 0U, 0U};
+    uint32_t part = 0U;
+    uint32_t val = 0U;
+    bool have_digit = false;
+
+    for (size_t i = 0U; text[i] != '\0'; i++) {
+        char ch = text[i];
+        if (ch >= '0' && ch <= '9') {
+            val = (val * 10U) + (uint32_t)(ch - '0');
+            if (val > 255U) {
+                return false;
+            }
+            have_digit = true;
+        } else if (ch == '.') {
+            if (!have_digit || part >= 3U) {
+                return false;
+            }
+            octets[part++] = val;
+            val = 0U;
+            have_digit = false;
+        } else {
+            return false;
+        }
+    }
+
+    if (!have_digit || part != 3U) {
+        return false;
+    }
+    octets[3] = val;
+    *out_ipv4 = DOS_IPV4(octets[0], octets[1], octets[2], octets[3]);
+    return true;
 }
 
 size_t user_strlen(const char *text) {
@@ -168,6 +268,16 @@ void user_print_hex(uint64_t value) {
     for (int shift = 60; shift >= 0; shift -= 4) {
         user_putc(HEX[(value >> (uint32_t)shift) & 0x0FULL]);
     }
+}
+
+void user_print_ipv4(uint32_t ipv4) {
+    user_print_dec((ipv4 >> 24U) & 0xFFU);
+    user_putc('.');
+    user_print_dec((ipv4 >> 16U) & 0xFFU);
+    user_putc('.');
+    user_print_dec((ipv4 >> 8U) & 0xFFU);
+    user_putc('.');
+    user_print_dec(ipv4 & 0xFFU);
 }
 
 size_t user_readline(char *buffer, size_t capacity) {

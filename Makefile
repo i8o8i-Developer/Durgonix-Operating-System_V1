@@ -22,6 +22,7 @@ TEST_DISK     := $(BUILD_DIR)/TestDisk.img
 MAKE_DFS_TOOL := $(BUILD_DIR)/MakeDfsImage
 USER_HELLO_ELF := $(BUILD_DIR)/HelloUser.elf
 USER_FAULT_ELF := $(BUILD_DIR)/FaultUser.elf
+USER_NET_ELF   := $(BUILD_DIR)/NetTest.elf
 USER_SHELL_ELF := $(BUILD_DIR)/Shell.elf
 LINKER_LD     := Kernel/Linker.ld
 USER_LINKER_LD := Userland/UserLinker.ld
@@ -40,10 +41,13 @@ C_SOURCES := \
 	Kernel/Drivers/DeviceDriver.c \
 	Kernel/Drivers/DriversTest.c \
 	Kernel/Drivers/Input/Ps2Keyboard.c \
+	Kernel/Drivers/Network/E1000Net.c \
+	Kernel/Drivers/Network/NetDevice.c \
 	Kernel/Drivers/Serial/Serial.c \
 	Kernel/Drivers/Storage/AhciStorage.c \
 	Kernel/Drivers/Storage/BlockDevice.c \
 	Kernel/Drivers/Timer/PitTimer.c \
+	Kernel/Drivers/Timer/RtcClock.c \
 	Kernel/FileSystem/DfsFileSystem.c \
 	Kernel/FileSystem/FileSystemTest.c \
 	Kernel/FileSystem/Vfs.c \
@@ -53,6 +57,14 @@ C_SOURCES := \
 	Kernel/MemoryManagement/PhysicalMemoryTest.c \
 	Kernel/MemoryManagement/VirtualMemoryManager.c \
 	Kernel/MemoryManagement/VirtualMemoryTest.c \
+	Kernel/Network/Arp.c \
+	Kernel/Network/Dns.c \
+	Kernel/Network/Ethernet.c \
+	Kernel/Network/Ipv4.c \
+	Kernel/Network/NetworkTest.c \
+	Kernel/Network/Socket.c \
+	Kernel/Network/Tcp.c \
+	Kernel/Network/Udp.c \
 	Kernel/ProcessManagement/ElfLoader.c \
 	Kernel/ProcessManagement/Scheduler.c \
 	Kernel/ProcessManagement/SchedulerTest.c \
@@ -215,6 +227,10 @@ $(OBJ_DIR)/FaultUser.c.o: Userland/Tests/FaultUser.c Userland/Runtime/Include/Do
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
+$(OBJ_DIR)/NetTest.c.o: Userland/Tests/NetTest.c Userland/Runtime/Include/DosUserRuntime.h
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
 $(OBJ_DIR)/Shell.c.o: Userland/Shell/Shell.c Userland/Runtime/Include/DosUserRuntime.h
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
@@ -227,6 +243,10 @@ $(USER_FAULT_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/FaultUser.c.o $(USER_LINKER_LD)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/FaultUser.c.o -o $@
 
+$(USER_NET_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/NetTest.c.o $(USER_LINKER_LD)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/NetTest.c.o -o $@
+
 $(USER_SHELL_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/Shell.c.o $(USER_LINKER_LD)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/Shell.c.o -o $@
@@ -235,9 +255,9 @@ $(MAKE_DFS_TOOL): Tools/MakeDfsImage.c Kernel/Include/DfsFormat.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
 
-$(TEST_DISK): $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+$(TEST_DISK): $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF)
 	@mkdir -p $(BUILD_DIR)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF)
 
 run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
@@ -245,8 +265,8 @@ run: $(ISO_IMAGE) $(TEST_DISK)
 debug: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
 
-test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF)
 	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Testing User-Space Shell..."
 	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialBoot.log shell
 	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty Or Missing Serial Log" && exit 1)
@@ -277,15 +297,18 @@ test: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_S
 	@grep -q "\[DOS USER FAULT\] Fault Originated In Ring 3" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Ring 3 Fault Containment Marker" && exit 1)
 	@grep -q "\[DOS USER TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing User Mode Test Pass Marker" && exit 1)
 	@grep -q "\[DOS\] Launching User-Space Shell (/System/Shell.elf)" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Shell Launch Marker" && exit 1)
+	@grep -q "\[DOS RTC\] Current UTC Date/Time:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing RTC Clock Marker" && exit 1)
+	@grep -q "\[DOS NET TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Kernel Network Self-Test Pass Marker" && exit 1)
 	@grep -q "\[DOS SHELL\] Started In Ring 3" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Ring 3 Shell Banner" && exit 1)
+	@grep -q "\[USER NET TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing User-Space Network Test Pass Marker" && exit 1)
 	@grep -q "\[DOS SHELL\] Child Process Faulted.*Shell Recovered Safely" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Shell Fault Recovery Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 10 User-Space Runtime And Shell Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 10 Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 11 Networking And Advanced Drivers Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 11 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 10 User-Space Runtime, Interactive Shell, And Fault Isolation Verified."
+	@echo "[DOS TEST] PASS: Milestone 11 Networking, Drivers, And User-Space Packet Exchange Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
-test-reboot: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF)
+test-reboot: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF)
 	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialReboot.log reboot
 	@grep -q "\[DOS POWER\] Reboot Requested Via System Call" $(BUILD_DIR)/SerialReboot.log || (cat $(BUILD_DIR)/SerialReboot.log && echo "[DOS TEST] FAIL: Missing Reboot Marker" && exit 1)
 
@@ -323,7 +346,7 @@ test-pagefault:
 	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_SHELL_ELF) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(TEST_DISK) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 	rm -rf $(LIMINE_DIR)

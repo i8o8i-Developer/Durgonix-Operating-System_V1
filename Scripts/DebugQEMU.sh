@@ -46,6 +46,7 @@ exec qemu-system-x86_64 \
     -machine q35 \
     -cpu qemu64 \
     -m 256M \
+    -nic "user,model=e1000e" \
     -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}" \
     -cdrom "${ISO_IMAGE}" \
     "${DISK_ARGS[@]}" \

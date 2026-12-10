@@ -29,24 +29,99 @@ if [ -z "${OVMF_CODE}" ]; then
 fi
 
 FIFO_IN="$(mktemp -u /tmp/dos_serial_in_XXXXXX)"
+READY_FILE="$(mktemp -u /tmp/dos_net_srv_ready_XXXXXX)"
 mkfifo "${FIFO_IN}"
-rm -f "${LOG_FILE}"
+rm -f "${LOG_FILE}" "${READY_FILE}"
 
 QEMU_PID=""
+NET_SRV_PID=""
 cleanup() {
     exec 3>&- 2>/dev/null || true
     if [ -n "${QEMU_PID}" ] && kill -0 "${QEMU_PID}" 2>/dev/null; then
         kill "${QEMU_PID}" 2>/dev/null || true
         wait "${QEMU_PID}" 2>/dev/null || true
     fi
-    rm -f "${FIFO_IN}"
+    if [ -n "${NET_SRV_PID}" ] && kill -0 "${NET_SRV_PID}" 2>/dev/null; then
+        kill "${NET_SRV_PID}" 2>/dev/null || true
+        wait "${NET_SRV_PID}" 2>/dev/null || true
+    fi
+    rm -f "${FIFO_IN}" "${READY_FILE}"
 }
 trap cleanup EXIT
 
-timeout 30s qemu-system-x86_64 \
+if [ "${MODE}" = "shell" ]; then
+    python3 - "${READY_FILE}" <<'PYEOF' &
+import os, selectors, socket, struct, sys
+
+ready_path = sys.argv[1]
+sel = selectors.DefaultSelector()
+
+udp_srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+udp_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+udp_srv.bind(("127.0.0.1", 18080))
+udp_srv.setblocking(False)
+sel.register(udp_srv, selectors.EVENT_READ, data="udp")
+
+dns_srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+dns_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+dns_srv.bind(("127.0.0.1", 18053))
+dns_srv.setblocking(False)
+sel.register(dns_srv, selectors.EVENT_READ, data="dns")
+
+tcp_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+tcp_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+tcp_srv.bind(("127.0.0.1", 18081))
+tcp_srv.listen(4)
+tcp_srv.setblocking(False)
+sel.register(tcp_srv, selectors.EVENT_READ, data="tcp_accept")
+
+with open(ready_path, "w") as f:
+    f.write("ready\n")
+
+while True:
+    for key, _ in sel.select(timeout=0.5):
+        tag = key.data
+        if tag == "udp":
+            data, addr = key.fileobj.recvfrom(2048)
+            key.fileobj.sendto(b"ECHO:" + data, addr)
+        elif tag == "dns":
+            data, addr = key.fileobj.recvfrom(512)
+            if len(data) >= 12:
+                txid = data[:2]
+                question = data[12:]
+                resp = txid + struct.pack("!HHHHH", 0x8180, 1, 1, 0, 0) + question
+                resp += struct.pack("!HHHIH", 0xC00C, 1, 1, 60, 4) + socket.inet_aton("10.0.2.42")
+                key.fileobj.sendto(resp, addr)
+        elif tag == "tcp_accept":
+            conn, _ = key.fileobj.accept()
+            conn.setblocking(False)
+            sel.register(conn, selectors.EVENT_READ, data="tcp_client")
+        elif tag == "tcp_client":
+            conn = key.fileobj
+            try:
+                data = conn.recv(2048)
+            except Exception:
+                data = b""
+            if not data:
+                sel.unregister(conn)
+                conn.close()
+            else:
+                conn.sendall(b"ECHO:" + data)
+PYEOF
+    NET_SRV_PID=$!
+    for _ in $(seq 1 50); do
+        if [ -f "${READY_FILE}" ]; then
+            break
+        fi
+        sleep 0.05
+    done
+fi
+
+timeout 35s qemu-system-x86_64 \
     -machine q35 \
     -cpu qemu64 \
     -m 256M \
+    -nic "user,model=e1000e" \
     -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}" \
     -cdrom "${ISO_IMAGE}" \
     -drive "file=${DISK_IMAGE},format=raw,if=none,id=dosdisk" \
@@ -85,7 +160,7 @@ send_command() {
     local cmd="$1"
     local expected="$2"
     printf '%s\n' "${cmd}" >&3
-    wait_for_pattern "${expected}" 100
+    wait_for_pattern "${expected}" 120
 }
 
 wait_for_pattern "\[DOS SHELL\] Type 'help' For Commands\." 150
@@ -102,12 +177,16 @@ fi
 send_command "help" "\[DOS SHELL\] Built-In Commands:"
 send_command "clear" "\[DOS SHELL\] Screen Cleared"
 send_command "meminfo" "\[DOS SHELL\] Kernel Heap: MappedBytes="
-send_command "ls /System" "Shell\.elf"
+send_command "rtc" "\[DOS SHELL\] UTC Clock:"
+send_command "netinfo" "\[DOS SHELL\] Network: Link=UP IPv4=10\.0\.2\.15"
+send_command "ping 10.0.2.2" "\[DOS SHELL\] Ping Reply From 10\.0\.2\.2"
+send_command "ls /System" "NetTest\.elf"
 send_command "cat /Readme.txt" "Welcome To DOS V1"
 send_command "run /System/HelloUser.elf" "\[DOS SHELL\] Child Process Exited \(PID=.*, Code=42\)"
+send_command "run /System/NetTest.elf" "\[DOS SHELL\] Child Process Exited \(PID=.*, Code=0\)"
 send_command "run /System/FaultUser.elf" "\[DOS SHELL\] Child Process Faulted \(PID=.*, Vector=14\) - Shell Recovered Safely"
 send_command "unknowncmd" "\[DOS SHELL\] Unknown Command: unknowncmd"
-send_command "echo Milestone 10 Active" "Milestone 10 Active"
+send_command "echo Milestone 11 Active" "Milestone 11 Active"
 send_command "exit" "\[DOS\] Idle Halt Loop Entered"
 
-echo "[DOS TEST] PASS: Automated User-Space Shell Interactive Verification Succeeded."
+echo "[DOS TEST] PASS: Automated User-Space Shell And Networking Verification Succeeded."

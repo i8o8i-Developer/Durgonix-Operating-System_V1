@@ -41,6 +41,16 @@ System Calls Use The `x86_64` `SYSCALL`/`SYSRET` Instructions Configured Through
 | `7` | `SYS_EXEC` | `int64_t sys_exec(const char *path, DosProcessStatus *status)` | Executes A Child ELF64 Binary From `DFS V1` In An Isolated Address Space And Returns Exit/Fault Status |
 | `8` | `SYS_FS_LIST` | `int64_t sys_fs_list(const char *path, DosDirEntry *entries, uint64_t max_entries)` | Lists `DFS V1` Directory Entries Into Validated User Buffer |
 | `9` | `SYS_FS_READ` | `int64_t sys_fs_read(const char *path, void *buf, uint64_t max_bytes)` | Reads File Contents From `DFS V1` Into Validated User Buffer |
+| `10` | `SYS_NET_INFO` | `int64_t sys_net_info(DosNetInfo *info)` | Reads Active `NetDevice` Status, MAC, IPv4, And Packet Counters |
+| `11` | `SYS_NET_SOCKET` | `int64_t sys_net_socket(uint32_t type)` | Opens A `DOS_SOCK_DGRAM` (UDP) Or `DOS_SOCK_STREAM` (TCP) Socket Handle |
+| `12` | `SYS_NET_CONNECT` | `int64_t sys_net_connect(int64_t fd, const DosNetEndpoint *ep)` | Associates UDP Peer Or Completes TCP 3-Way Handshake |
+| `13` | `SYS_NET_SEND` | `int64_t sys_net_send(int64_t fd, const void *buf, size_t len, const DosNetEndpoint *ep)` | Sends Validated User Buffer Over UDP Or TCP Socket |
+| `14` | `SYS_NET_RECV` | `int64_t sys_net_recv(int64_t fd, void *buf, size_t max_len, DosNetEndpoint *src)` | Receives Payload Into Validated User Buffer With Timeout |
+| `15` | `SYS_NET_CLOSE` | `int64_t sys_net_close(int64_t fd)` | Sends TCP FIN (If Connected) And Releases Socket Handle |
+| `16` | `SYS_NET_RESOLVE` | `int64_t sys_net_resolve(const char *host, uint32_t *out_ip)` | Resolves Hostname Via DNS-Over-UDP (`A` Record) |
+| `17` | `SYS_NET_PING` | `int64_t sys_net_ping(uint32_t target_ip, uint32_t *out_rtt_ms)` | Sends ARP + ICMP Echo Request And Measures Round-Trip Time |
+| `18` | `SYS_NET_SET_DNS` | `int64_t sys_net_set_dns(uint32_t dns_ip, uint16_t dns_port)` | Overrides Configured DNS Server Endpoint |
+| `19` | `SYS_RTC_TIME` | `int64_t sys_rtc_time(DosRtcTime *out_time)` | Reads Current UTC Date/Time From `MC146818` CMOS RTC |
 
 ## User Pointer Validation Rules
 

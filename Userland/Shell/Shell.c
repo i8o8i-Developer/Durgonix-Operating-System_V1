@@ -40,6 +40,9 @@ static void cmd_help(void) {
     user_println("  ls [path]   - List DFS V1 Directory Entries");
     user_println("  cat <path>  - Display File Contents From DFS V1");
     user_println("  run <path>  - Execute An ELF64 Binary In Ring 3");
+    user_println("  netinfo     - Display NIC Status, MAC, IPv4, And Counters");
+    user_println("  ping <ip>   - Send ICMP Echo Request To IPv4 Host");
+    user_println("  rtc         - Display CMOS Real-Time Clock UTC Date/Time");
     user_println("  pid         - Show Current Shell Process ID");
     user_println("  echo <text> - Print Text To Console");
     user_println("  reboot      - Reboot System Platform");
@@ -164,6 +167,75 @@ static void cmd_run(const char *arg) {
     user_println(")");
 }
 
+static void cmd_netinfo(void) {
+    DosNetInfo info;
+    user_memzero(&info, sizeof(info));
+    if (dos_net_info(&info) != SYSCALL_OK) {
+        user_println("[DOS SHELL] Error: Network Subsystem Unavailable");
+        return;
+    }
+
+    (void)user_print("[DOS SHELL] Network: Link=");
+    (void)user_print(info.link_up != 0U ? "UP" : "DOWN");
+    (void)user_print(" IPv4=");
+    user_print_ipv4(info.local_ip);
+    (void)user_print(" Gateway=");
+    user_print_ipv4(info.gateway_ip);
+    (void)user_print(" DNS=");
+    user_print_ipv4(info.dns_ip);
+    (void)user_print(":");
+    user_print_dec(info.dns_port);
+    (void)user_print(" TX=");
+    user_print_dec(info.tx_packets);
+    (void)user_print(" RX=");
+    user_print_dec(info.rx_packets);
+    user_putc('\n');
+}
+
+static void cmd_ping(const char *arg) {
+    uint32_t target_ip = 0U;
+    if (!user_parse_ipv4(arg, &target_ip)) {
+        user_println("[DOS SHELL] Usage: ping <a.b.c.d>");
+        return;
+    }
+
+    uint32_t rtt_ms = 0U;
+    if (dos_net_ping(target_ip, &rtt_ms) != SYSCALL_OK) {
+        (void)user_print("[DOS SHELL] Ping Timeout Or Error For ");
+        user_print_ipv4(target_ip);
+        user_putc('\n');
+        return;
+    }
+
+    (void)user_print("[DOS SHELL] Ping Reply From ");
+    user_print_ipv4(target_ip);
+    (void)user_print(" RTT=");
+    user_print_dec(rtt_ms);
+    user_println(" ms");
+}
+
+static void cmd_rtc(void) {
+    DosRtcTime t;
+    user_memzero(&t, sizeof(t));
+    if (dos_rtc_time(&t) != SYSCALL_OK) {
+        user_println("[DOS SHELL] Error Reading CMOS RTC Clock");
+        return;
+    }
+    (void)user_print("[DOS SHELL] UTC Clock: ");
+    user_print_dec(t.year);
+    user_putc('-');
+    user_print_dec(t.month);
+    user_putc('-');
+    user_print_dec(t.day);
+    user_putc(' ');
+    user_print_dec(t.hour);
+    user_putc(':');
+    user_print_dec(t.minute);
+    user_putc(':');
+    user_print_dec(t.second);
+    user_putc('\n');
+}
+
 int64_t user_main(void) {
     user_println("========================================");
     user_println("   DOS V1 User-Space Interactive Shell  ");
@@ -200,6 +272,12 @@ int64_t user_main(void) {
             cmd_cat(arg);
         } else if (user_strcmp(cmd, "run") == 0) {
             cmd_run(arg);
+        } else if (user_strcmp(cmd, "netinfo") == 0) {
+            cmd_netinfo();
+        } else if (user_strcmp(cmd, "ping") == 0) {
+            cmd_ping(arg);
+        } else if (user_strcmp(cmd, "rtc") == 0) {
+            cmd_rtc();
         } else if (user_strcmp(cmd, "pid") == 0) {
             (void)user_print("[DOS SHELL] Shell Process ID: ");
             user_print_dec((uint64_t)dos_getpid());

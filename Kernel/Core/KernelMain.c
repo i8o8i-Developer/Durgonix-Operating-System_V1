@@ -6,17 +6,21 @@
 #include "Cpuid.h"
 #include "DeviceDriver.h"
 #include "DriversTest.h"
+#include "E1000Net.h"
 #include "FileSystemTest.h"
 #include "Gdt.h"
 #include "Idt.h"
 #include "KernelHeap.h"
 #include "KernelHeapTest.h"
 #include "Keyboard.h"
+#include "NetDevice.h"
+#include "NetworkTest.h"
 #include "Panic.h"
 #include "Pci.h"
 #include "PhysicalMemoryManager.h"
 #include "PhysicalMemoryTest.h"
 #include "Pic.h"
+#include "RtcClock.h"
 #include "Scheduler.h"
 #include "SchedulerTest.h"
 #include "Serial.h"
@@ -153,9 +157,13 @@ void kernel_main(const BootInformation *boot_info) {
 
     block_device_registry_init();
     (void)ahci_driver_init();
+    net_device_registry_init();
+    (void)rtc_driver_init();
+    (void)e1000_driver_init();
     driver_registry_log_summary();
 
     drivers_run_self_tests();
+    network_run_self_tests();
     filesystem_run_self_tests();
 
     syscall_initialize();
@@ -177,7 +185,7 @@ void kernel_main(const BootInformation *boot_info) {
         serial_write_line(")");
     }
 
-    serial_write_line("[DOS] Milestone 10 User-Space Runtime And Shell Initialized");
+    serial_write_line("[DOS] Milestone 11 Networking And Advanced Drivers Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

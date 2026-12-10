@@ -11,6 +11,7 @@ global user_syscall0
 global user_syscall1
 global user_syscall2
 global user_syscall3
+global user_syscall4
 extern user_main
 
 _start:
@@ -54,5 +55,15 @@ user_syscall3:
     mov rdi, rsi
     mov rsi, rdx
     mov rdx, rcx
+    syscall
+    ret
+
+; int64_t user_syscall4(uint64_t num, uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3)
+user_syscall4:
+    mov rax, rdi
+    mov rdi, rsi
+    mov rsi, rdx
+    mov rdx, rcx
+    mov r10, r8
     syscall
     ret

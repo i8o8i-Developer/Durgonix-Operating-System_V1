@@ -17,6 +17,16 @@
 #define SYS_EXEC        7ULL
 #define SYS_FS_LIST     8ULL
 #define SYS_FS_READ     9ULL
+#define SYS_NET_INFO    10ULL
+#define SYS_NET_SOCKET  11ULL
+#define SYS_NET_CONNECT 12ULL
+#define SYS_NET_SEND    13ULL
+#define SYS_NET_RECV    14ULL
+#define SYS_NET_CLOSE   15ULL
+#define SYS_NET_RESOLVE 16ULL
+#define SYS_NET_PING    17ULL
+#define SYS_NET_SET_DNS 18ULL
+#define SYS_RTC_TIME    19ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -28,6 +38,15 @@
 #define DOS_USER_NAME_MAX       56U
 #define DOS_USER_NODE_FILE      1U
 #define DOS_USER_NODE_DIR       2U
+
+#define DOS_SOCK_DGRAM          1U
+#define DOS_SOCK_STREAM         2U
+
+#define DOS_IPV4(a, b, c, d) \
+    ((((uint32_t)(a) & 0xFFU) << 24U) | \
+     (((uint32_t)(b) & 0xFFU) << 16U) | \
+     (((uint32_t)(c) & 0xFFU) << 8U)  | \
+     ((uint32_t)(d) & 0xFFU))
 
 typedef struct DosMemInfo {
     uint64_t total_frames;
@@ -58,10 +77,40 @@ typedef struct DosDirEntry {
     char name[DOS_USER_NAME_MAX];
 } DosDirEntry;
 
+typedef struct DosNetInfo {
+    uint32_t local_ip;
+    uint32_t subnet_mask;
+    uint32_t gateway_ip;
+    uint32_t dns_ip;
+    uint16_t dns_port;
+    uint8_t link_up;
+    uint8_t mac[6];
+    uint8_t reserved[3];
+    uint64_t tx_packets;
+    uint64_t rx_packets;
+} DosNetInfo;
+
+typedef struct DosNetEndpoint {
+    uint32_t ipv4;
+    uint16_t port;
+    uint16_t reserved;
+} DosNetEndpoint;
+
+typedef struct DosRtcTime {
+    uint16_t year;
+    uint8_t month;
+    uint8_t day;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t second;
+    uint8_t reserved;
+} DosRtcTime;
+
 extern int64_t user_syscall0(uint64_t num);
 extern int64_t user_syscall1(uint64_t num, uint64_t arg0);
 extern int64_t user_syscall2(uint64_t num, uint64_t arg0, uint64_t arg1);
 extern int64_t user_syscall3(uint64_t num, uint64_t arg0, uint64_t arg1, uint64_t arg2);
+extern int64_t user_syscall4(uint64_t num, uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3);
 
 int64_t dos_abi_version(void);
 int64_t dos_getpid(void);
@@ -76,13 +125,26 @@ int64_t dos_exec(const char *elf_path, DosProcessStatus *out_status);
 int64_t dos_fs_list(const char *dir_path, DosDirEntry *entries, size_t max_entries);
 int64_t dos_fs_read(const char *file_path, void *buf, size_t max_bytes);
 
+int64_t dos_net_info(DosNetInfo *out_info);
+int64_t dos_net_socket(uint32_t socket_type);
+int64_t dos_net_connect(int64_t sock_fd, const DosNetEndpoint *endpoint);
+int64_t dos_net_send(int64_t sock_fd, const void *buf, size_t len, const DosNetEndpoint *opt_dest);
+int64_t dos_net_recv(int64_t sock_fd, void *buf, size_t max_len, DosNetEndpoint *opt_src);
+int64_t dos_net_close(int64_t sock_fd);
+int64_t dos_net_resolve(const char *hostname, uint32_t *out_ipv4);
+int64_t dos_net_ping(uint32_t target_ipv4, uint32_t *out_rtt_ms);
+int64_t dos_net_set_dns(uint32_t dns_ipv4, uint16_t dns_port);
+int64_t dos_rtc_time(DosRtcTime *out_time);
+
 void *user_memset(void *dest, int value, size_t count);
 void *user_memcpy(void *dest, const void *src, size_t count);
 void user_memzero(void *dest, size_t count);
+int user_memcmp(const void *left, const void *right, size_t count);
 size_t user_strlen(const char *text);
 int user_strcmp(const char *left, const char *right);
 int user_strncmp(const char *left, const char *right, size_t max_chars);
 bool user_strcpy_bounded(char *dest, const char *src, size_t cap);
+bool user_parse_ipv4(const char *text, uint32_t *out_ipv4);
 
 void user_putc(char ch);
 int64_t user_print(const char *text);
@@ -90,6 +152,7 @@ void user_println(const char *text);
 void user_print_dec(uint64_t value);
 void user_print_signed(int64_t value);
 void user_print_hex(uint64_t value);
+void user_print_ipv4(uint32_t ipv4);
 size_t user_readline(char *buffer, size_t capacity);
 
 #endif
