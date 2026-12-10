@@ -1,0 +1,21 @@
+#ifndef DOS_X86_64_PORT_IO_H
+#define DOS_X86_64_PORT_IO_H
+
+#include <stdint.h>
+
+static inline void port_out_u8(uint16_t port, uint8_t value) {
+    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+}
+
+static inline uint8_t port_in_u8(uint16_t port) {
+    uint8_t value;
+    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+
+static inline void port_io_wait(void) {
+    /* Port 0x80 is reserved for POST diagnostics and provides an I/O bus delay. */
+    port_out_u8(0x80U, 0x00U);
+}
+
+#endif

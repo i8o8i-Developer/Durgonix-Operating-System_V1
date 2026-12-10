@@ -1,0 +1,48 @@
+# DOS — Durgonix Operating System V1
+
+An Independently Designed 64-Bit Monolithic Operating System Kernel For The `x86_64` Architecture, Built Incrementally In C And `x86_64` Assembly.
+
+## Project Goals
+
+- Own The Full Operating System Software Stack From First Principles: Bootloader, Kernel, Memory Manager, Scheduler, Device Drivers, Virtual Filesystem, System Call Interface, And User Space.
+- Build In Small, Reproducible, Verified Milestones Under QEMU And GDB.
+- Maintain Strict Freestanding C Code With Zero Dependence On Host C Runtimes Or External Kernels.
+
+## Current Status
+
+- **Milestone 0 — Environment Verification:** Completed And Verified. Host And WSL2 (`Ubuntu 24.04.4 LTS`) Toolchain Inspected, Documented, And Verified With Freestanding Compilation.
+- **Milestone 1 — Bootable Kernel Skeleton:** Completed And Verified. Higher-Half `x86_64` Kernel Compiles Cleanly Without Warnings, Boots Under QEMU + OVMF UEFI Via Limine `9.6.7`, Outputs The Verified DOS V1 Banner Over COM1 Serial, And Supports GDB Breakpoints At `kernel_entry` And `kernel_main`.
+
+## Prerequisites (Ubuntu 24.04 WSL2)
+
+Install The Required Build, Emulator, And Debugging Tools Inside WSL2:
+
+```bash
+sudo apt update && sudo apt install -y build-essential nasm qemu-system-x86 gdb xorriso mtools dosfstools ovmf
+```
+
+See [DevelopmentEnvironment.md](Documentation/DevelopmentEnvironment.md) For Exact Detected Versions And Verification Steps.
+
+## Build, Run, And Debug Commands
+
+Run All Build And Emulator Commands From Inside The `DOS/` Directory Within WSL2 (`Ubuntu-24.04`):
+
+```bash
+make clean    # Remove Build Artifacts
+make          # Build Kernel.elf And Bootable UEFI/BIOS ISO (Build/DOSV1.iso)
+make kernel   # Build Only The Freestanding Kernel ELF (Build/Kernel.elf)
+make run      # Boot Build/DOSV1.iso In QEMU (UEFI + Serial Stdio)
+make debug    # Boot QEMU Paused With GDB Server On localhost:1234
+make test     # Run Automated QEMU Serial Boot Smoke Test
+```
+
+## Documentation Index
+
+- [Roadmap.md](Roadmap.md) — Milestone Plan, Progress, And Next Tasks
+- [Architecture.md](Architecture.md) — High-Level System Architecture
+- [Contributing.md](Contributing.md) — Repository Conventions And Coding Standards
+- [Documentation/DevelopmentEnvironment.md](Documentation/DevelopmentEnvironment.md) — Toolchain Setup And Verification
+- [Documentation/BootFlow.md](Documentation/BootFlow.md) — Firmware, Bootloader, And Kernel Entry Flow
+- [Documentation/MemoryMap.md](Documentation/MemoryMap.md) — Physical And Virtual Memory Layout
+- [Documentation/Debugging.md](Documentation/Debugging.md) — QEMU And GDB Debugging Workflow
+- [Documentation/Decisions/0001-InitialBootStrategy.md](Documentation/Decisions/0001-InitialBootStrategy.md) — Initial Bootloader Architecture Decision Record
