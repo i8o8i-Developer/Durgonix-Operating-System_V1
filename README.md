@@ -12,6 +12,7 @@ An Independently Designed 64-Bit Monolithic Operating System Kernel For The `x86
 
 - **Milestone 0 — Environment Verification:** Completed And Verified. Host And WSL2 (`Ubuntu 24.04.4 LTS`) Toolchain Inspected, Documented, And Verified With Freestanding Compilation.
 - **Milestone 1 — Bootable Kernel Skeleton:** Completed And Verified. Higher-Half `x86_64` Kernel Compiles Cleanly Without Warnings, Boots Under QEMU + OVMF UEFI Via Limine `9.6.7`, Outputs The Verified DOS V1 Banner Over COM1 Serial, And Supports GDB Breakpoints At `kernel_entry` And `kernel_main`.
+- **Milestone 2 — CPU And Architecture Foundations:** Completed And Verified. Kernel-Owned 64-Bit GDT (`0x08`/`0x10`/`0x18`/`0x20`/`0x28` TSS With `IST1` Double-Fault Stack), `256`-Entry IDT With Uniform Assembly Stubs, CPUID Feature Detection, And Exception Register-Dump Diagnostics Verified In QEMU (Including Deliberate `#UD` Fault Injection).
 
 ## Prerequisites (Ubuntu 24.04 WSL2)
 
@@ -33,7 +34,8 @@ make          # Build Kernel.elf And Bootable UEFI/BIOS ISO (Build/DOSV1.iso)
 make kernel   # Build Only The Freestanding Kernel ELF (Build/Kernel.elf)
 make run      # Boot Build/DOSV1.iso In QEMU (UEFI + Serial Stdio)
 make debug    # Boot QEMU Paused With GDB Server On localhost:1234
-make test     # Run Automated QEMU Serial Boot Smoke Test
+make test            # Run Automated QEMU Serial Boot Smoke Test
+make test-exception  # Run Deliberate #UD Fault-Injection Test In QEMU
 ```
 
 ## Documentation Index
@@ -45,4 +47,6 @@ make test     # Run Automated QEMU Serial Boot Smoke Test
 - [Documentation/BootFlow.md](Documentation/BootFlow.md) — Firmware, Bootloader, And Kernel Entry Flow
 - [Documentation/MemoryMap.md](Documentation/MemoryMap.md) — Physical And Virtual Memory Layout
 - [Documentation/Debugging.md](Documentation/Debugging.md) — QEMU And GDB Debugging Workflow
+- [Documentation/CpuAndInterrupts.md](Documentation/CpuAndInterrupts.md) — `x86_64` Boot State, GDT/TSS, IDT, And Exception Diagnostic Path
 - [Documentation/Decisions/0001-InitialBootStrategy.md](Documentation/Decisions/0001-InitialBootStrategy.md) — Initial Bootloader Architecture Decision Record
+- [Documentation/Decisions/0002-GdtAndIdtModel.md](Documentation/Decisions/0002-GdtAndIdtModel.md) — Kernel GDT, TSS, And IDT Exception Model Decision Record

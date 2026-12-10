@@ -1,5 +1,9 @@
+#include "ArchTypes.h"
 #include "BootInfo.h"
 #include "CpuControl.h"
+#include "Cpuid.h"
+#include "Gdt.h"
+#include "Idt.h"
 #include "Panic.h"
 #include "Serial.h"
 
@@ -75,6 +79,27 @@ void kernel_main(const BootInformation *boot_info) {
         serial_write_line(" bpp");
     }
 
-    serial_write_line("[DOS] Milestone 1 Idle Halt Loop Entered");
+    gdt_initialize();
+    serial_write_string("[DOS] GDT And TSS Loaded (CS=");
+    serial_write_hex_u64((uint64_t)cpu_read_cs());
+    serial_write_string(", SS=");
+    serial_write_hex_u64((uint64_t)cpu_read_ss());
+    serial_write_line(")");
+
+    idt_initialize();
+    serial_write_line("[DOS] IDT Loaded (256 Entries, IST1 On #DF)");
+
+    CpuFeatures cpu_features;
+    cpuid_detect_features(&cpu_features);
+    cpuid_log_features(&cpu_features);
+
+#ifdef DOS_TEST_FAULT_UD
+    serial_write_line("[DOS TEST] Triggering deliberate #UD exception...");
+    __asm__ volatile("ud2");
+    serial_write_line("[DOS TEST] ERROR: Execution continued after #UD");
+#endif
+
+    serial_write_line("[DOS] Milestone 2 CPU Foundations Initialized");
+    serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

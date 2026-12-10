@@ -8,8 +8,8 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 |---|---|---|---|
 | 0 | Environment Verification | Completed | WSL2 `Ubuntu-24.04` Toolchain Installed, Verified, And Recorded In `Documentation/DevelopmentEnvironment.md` |
 | 1 | Bootable Kernel Skeleton | Completed | Verified Clean Build (`Build/DOSV1.iso`), QEMU OVMF UEFI Serial Boot Banner, And GDB Breakpoints (`kernel_entry`, `kernel_main`) |
-| 2 | CPU And Architecture Foundations | Next | GDT, IDT, CPUID, Exception Handlers |
-| 3 | Physical Memory Management | Pending | Bootloader Memory Map Parsing And Page Frame Allocator |
+| 2 | CPU And Architecture Foundations | Completed | GDT, 64-Bit TSS (`IST1`), `256`-Entry IDT, CPUID Detection, And Exception Diagnostics Verified In QEMU (`make test` + `make test-exception`) |
+| 3 | Physical Memory Management | Next | Bootloader Memory Map Parsing And Page Frame Allocator |
 | 4 | Virtual Memory | Pending | 4-Level Paging, Map/Unmap, Page Fault Diagnostics |
 | 5 | Kernel Heap And Core Runtime | Pending | Freestanding Utilities And Kernel Heap Allocator |
 | 6 | Timer And Scheduling | Pending | Monotonic Tick Source, Kernel Threads, Context Switching |
@@ -23,8 +23,8 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 
 ## Next Immediate Tasks
 
-1. Begin **Milestone 2 — CPU And Architecture Foundations**:
-   - Document The `x86_64` CPU Boot State Entering `kernel_main`.
-   - Implement CPUID Feature Inspection And Log Supported CPU Capabilities Over COM1.
-   - Define And Load A Kernel-Owned GDT (`64-Bit` Code/Data Descriptors And TSS Placeholder).
-   - Define And Load The IDT With Assembly Exception Stubs And A Fault Diagnostic Dump Path.
+1. Begin **Milestone 3 — Physical Memory Management**:
+   - Parse Full Bootloader Memory Map Entries Inside `LimineAdapter.c` Into Kernel-Owned `MemoryRegion` Descriptors.
+   - Reserve Kernel, Bootloader, Firmware, And Unusable Physical Regions.
+   - Implement A Physical Page Frame Allocator (Bitmap Or Stack Allocator) With Overflow-Safe Bounds Checking.
+   - Log Allocator Statistics And Run Allocation/Release Boundary Tests In QEMU.

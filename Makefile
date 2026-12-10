@@ -22,18 +22,26 @@ LINKER_LD   := Kernel/Linker.ld
 
 C_SOURCES := \
 	Kernel/Architecture/X86_64/Boot/LimineAdapter.c \
+	Kernel/Architecture/X86_64/CPU/Cpuid.c \
+	Kernel/Architecture/X86_64/CPU/Gdt.c \
+	Kernel/Architecture/X86_64/Interrupts/Exceptions.c \
+	Kernel/Architecture/X86_64/Interrupts/Idt.c \
 	Kernel/Core/FreestandingRuntime.c \
 	Kernel/Core/KernelMain.c \
 	Kernel/Core/Panic.c \
 	Kernel/Drivers/Serial/Serial.c
 
 ASM_SOURCES := \
-	Kernel/Architecture/X86_64/Boot/Entry.asm
+	Kernel/Architecture/X86_64/Boot/Entry.asm \
+	Kernel/Architecture/X86_64/CPU/GdtFlush.asm \
+	Kernel/Architecture/X86_64/Interrupts/InterruptStubs.asm
 
 C_OBJECTS   := $(patsubst %.c,$(OBJ_DIR)/%.c.o,$(C_SOURCES))
 ASM_OBJECTS := $(patsubst %.asm,$(OBJ_DIR)/%.asm.o,$(ASM_SOURCES))
 OBJECTS     := $(ASM_OBJECTS) $(C_OBJECTS)
 DEPS        := $(C_OBJECTS:.o=.d)
+
+EXTRA_CFLAGS ?=
 
 CFLAGS := \
 	-std=c11 \
@@ -61,7 +69,8 @@ CFLAGS := \
 	-IKernel/Architecture/X86_64/Include \
 	-IBoot/Limine \
 	-MMD \
-	-MP
+	-MP \
+	$(EXTRA_CFLAGS)
 
 ASFLAGS := -f elf64 -g -F dwarf
 
@@ -73,7 +82,7 @@ LDFLAGS := \
 	-z noexecstack \
 	-T $(LINKER_LD)
 
-.PHONY: all kernel iso run debug test clean distclean check-tools
+.PHONY: all kernel iso run debug test test-exception clean distclean check-tools
 
 all: $(ISO_IMAGE)
 
@@ -147,12 +156,32 @@ test: $(ISO_IMAGE)
 	@grep -q "\[DOS\] Kernel Entry Reached" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing kernel entry marker" && exit 1)
 	@grep -q "\[DOS\] Serial Console Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing serial marker" && exit 1)
 	@grep -q "\[DOS\] Boot Protocol Data Received" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing boot protocol marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 1 Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing idle halt marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 1 serial boot verified."
+	@grep -q "\[DOS\] GDT And TSS Loaded" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing GDT/TSS marker" && exit 1)
+	@grep -q "\[DOS\] IDT Loaded" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing IDT marker" && exit 1)
+	@grep -q "\[DOS\] CPUID Vendor:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing CPUID marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 2 CPU Foundations Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 2 marker" && exit 1)
+	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing idle halt marker" && exit 1)
+	@echo "[DOS TEST] PASS: Milestone 2 serial boot verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
+test-exception:
+	@echo "[DOS TEST] Building fault-injection kernel (#UD)..."
+	@$(MAKE) clean
+	@$(MAKE) EXTRA_CFLAGS="-DDOS_TEST_FAULT_UD" $(ISO_IMAGE)
+	@rm -f $(BUILD_DIR)/SerialException.log
+	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialException.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
+	@test -s $(BUILD_DIR)/SerialException.log || (echo "[DOS TEST] FAIL: Empty exception log" && exit 1)
+	@grep -q "\[DOS EXCEPTION\] UNHANDLED CPU EXCEPTION" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing exception banner" && exit 1)
+	@grep -q "Vector: 6 (#UD - Invalid Opcode)" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing #UD vector line" && exit 1)
+	@grep -q "\[DOS EXCEPTION\] System Halted." $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing halt confirmation" && exit 1)
+	@! grep -q "Execution continued after #UD" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Execution continued past exception" && exit 1)
+	@echo "[DOS TEST] PASS: Deliberate #UD exception produced diagnostics and halted."
+	@cat $(BUILD_DIR)/SerialException.log
+	@$(MAKE) clean
+	@$(MAKE) $(ISO_IMAGE)
+
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 	rm -rf $(LIMINE_DIR)

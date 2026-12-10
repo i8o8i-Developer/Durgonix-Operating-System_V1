@@ -4,7 +4,7 @@
 
 **DOS — Durgonix Operating System V1** Is A Monolithic `x86_64` Kernel Designed With Strict Separation Between Architecture-Specific Code, Bootloader Protocol Adapters, Hardware Drivers, And Architecture-Neutral Kernel Logic.
 
-## Current Layered Architecture (Milestone 1)
+## Current Layered Architecture (Milestone 2)
 
 ```text
 +-------------------------------------------------------+
@@ -23,6 +23,12 @@
 +-------------------------------------------------------+
                            |
                            v  BootInformation (Bootloader-Agnostic)
++-------------------------------------------------------+
+|  Architecture CPU & Interrupt Layer (X86_64/CPU/ &    |
+|     X86_64/Interrupts/: GDT, TSS, IDT, CPUID, Stubs)  |
++-------------------------------------------------------+
+                           |
+                           v
 +-------------------------------------------------------+
 |       Kernel Core (Kernel/Core/KernelMain.c,          |
 |         Panic.c, FreestandingRuntime.c)               |
