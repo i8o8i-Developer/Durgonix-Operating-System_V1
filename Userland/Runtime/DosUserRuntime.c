@@ -108,6 +108,18 @@ int64_t dos_rtc_time(DosRtcTime *out_time) {
     return user_syscall1(SYS_RTC_TIME, (uint64_t)(uintptr_t)out_time);
 }
 
+int64_t dos_gfx_info(DosFramebufferInfo *out_info) {
+    return user_syscall1(SYS_GFX_INFO, (uint64_t)(uintptr_t)out_info);
+}
+
+int64_t dos_gfx_map(DosFramebufferInfo *out_info) {
+    return user_syscall1(SYS_GFX_MAP, (uint64_t)(uintptr_t)out_info);
+}
+
+int64_t dos_input_poll(DosInputEvent *out_event, uint64_t timeout_ms) {
+    return user_syscall2(SYS_INPUT_POLL, (uint64_t)(uintptr_t)out_event, timeout_ms);
+}
+
 void *user_memset(void *dest, int value, size_t count) {
     uint8_t *ptr = (uint8_t *)dest;
     for (size_t i = 0U; i < count; i++) {

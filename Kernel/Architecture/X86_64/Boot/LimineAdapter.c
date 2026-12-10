@@ -175,9 +175,14 @@ void limine_adapter_start(void) {
         const struct limine_framebuffer *fb = fb_resp->framebuffers[0];
         if (fb != NULL) {
             g_boot_info.has_framebuffer = true;
+            g_boot_info.framebuffer_address = (uint64_t)(uintptr_t)fb->address;
             g_boot_info.framebuffer_width = fb->width;
             g_boot_info.framebuffer_height = fb->height;
+            g_boot_info.framebuffer_pitch = fb->pitch;
             g_boot_info.framebuffer_bpp = fb->bpp;
+            g_boot_info.framebuffer_red_shift = fb->red_mask_shift;
+            g_boot_info.framebuffer_green_shift = fb->green_mask_shift;
+            g_boot_info.framebuffer_blue_shift = fb->blue_mask_shift;
         }
     }
 

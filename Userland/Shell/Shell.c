@@ -40,6 +40,7 @@ static void cmd_help(void) {
     user_println("  ls [path]   - List DFS V1 Directory Entries");
     user_println("  cat <path>  - Display File Contents From DFS V1");
     user_println("  run <path>  - Execute An ELF64 Binary In Ring 3");
+    user_println("  desktop     - Launch User-Space Graphical Desktop");
     user_println("  netinfo     - Display NIC Status, MAC, IPv4, And Counters");
     user_println("  ping <ip>   - Send ICMP Echo Request To IPv4 Host");
     user_println("  rtc         - Display CMOS Real-Time Clock UTC Date/Time");
@@ -272,6 +273,8 @@ int64_t user_main(void) {
             cmd_cat(arg);
         } else if (user_strcmp(cmd, "run") == 0) {
             cmd_run(arg);
+        } else if (user_strcmp(cmd, "desktop") == 0) {
+            cmd_run("/System/Desktop.elf");
         } else if (user_strcmp(cmd, "netinfo") == 0) {
             cmd_netinfo();
         } else if (user_strcmp(cmd, "ping") == 0) {

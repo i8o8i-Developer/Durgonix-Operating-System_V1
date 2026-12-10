@@ -184,6 +184,10 @@ send_command "ls /System" "NetTest\.elf"
 send_command "cat /Readme.txt" "Welcome To DOS V1"
 send_command "run /System/HelloUser.elf" "\[DOS SHELL\] Child Process Exited \(PID=.*, Code=42\)"
 send_command "run /System/NetTest.elf" "\[DOS SHELL\] Child Process Exited \(PID=.*, Code=0\)"
+send_command "desktop" "\[DOS DESKTOP\] Rendered Windows, Shapes, Text, And Cursor \(PixelVerify=PASS\)"
+printf '\t q' >&3
+wait_for_pattern "\[DOS DESKTOP\] Input Event Routed To Active Window \(Events=3, ActiveWin=1, Clicks=1\)" 100
+wait_for_pattern "\[DOS SHELL\] Child Process Exited \(PID=.*, Code=0\)" 100
 send_command "run /System/FaultUser.elf" "\[DOS SHELL\] Child Process Faulted \(PID=.*, Vector=14\) - Shell Recovered Safely"
 send_command "unknowncmd" "\[DOS SHELL\] Unknown Command: unknowncmd"
 send_command "echo Milestone 11 Active" "Milestone 11 Active"

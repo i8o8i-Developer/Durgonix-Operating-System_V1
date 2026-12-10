@@ -2,10 +2,12 @@
 #include "BlockDevice.h"
 #include "DeviceDriver.h"
 #include "FreestandingRuntime.h"
+#include "InputEvent.h"
 #include "Keyboard.h"
 #include "KernelHeap.h"
 #include "Panic.h"
 #include "Pci.h"
+#include "Ps2Mouse.h"
 #include "Serial.h"
 #include "Timer.h"
 
@@ -98,6 +100,29 @@ void drivers_run_self_tests(void) {
     (void)serial_try_read_char(&serial_rx);
 
     test_keyboard_decoding();
+
+    /* Verify PS/2 Mouse 3-Byte Packet Decoding And Unified InputEvent Routing. */
+    input_event_clear();
+    int32_t mx0 = 0, my0 = 0;
+    uint8_t mb0 = 0U;
+    ps2_mouse_get_position(&mx0, &my0, &mb0);
+    ps2_mouse_process_byte(0x09U); /* Sync=1, LeftBtn=1, DX=+12, DY=+8 */
+    ps2_mouse_process_byte(12U);
+    ps2_mouse_process_byte(8U);
+    int32_t mx1 = 0, my1 = 0;
+    uint8_t mb1 = 0U;
+    ps2_mouse_get_position(&mx1, &my1, &mb1);
+    if (mx1 != (mx0 + 12) || my1 != (my0 - 8) || mb1 != 1U) {
+        KERNEL_PANIC("PS/2 Mouse Packet Decoding Mismatch");
+    }
+    DosInputEvent ev;
+    if (!input_event_poll(&ev, 0ULL) || ev.type != DOS_INPUT_MOUSE_MOVE) {
+        KERNEL_PANIC("InputEvent Queue Missed PS/2 Mouse Movement");
+    }
+    if (!input_event_poll(&ev, 0ULL) || ev.type != DOS_INPUT_MOUSE_BUTTON || ev.pressed != 1U) {
+        KERNEL_PANIC("InputEvent Queue Missed PS/2 Mouse Button Press");
+    }
+    input_event_clear();
 
     if (pci_get_device_count() == 0ULL ||
         pci_find_device_by_class(0x06U, 0x00U, -1) == NULL) {

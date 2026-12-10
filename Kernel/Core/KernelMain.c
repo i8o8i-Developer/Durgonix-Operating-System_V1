@@ -8,8 +8,10 @@
 #include "DriversTest.h"
 #include "E1000Net.h"
 #include "FileSystemTest.h"
+#include "Framebuffer.h"
 #include "Gdt.h"
 #include "Idt.h"
+#include "InputEvent.h"
 #include "KernelHeap.h"
 #include "KernelHeapTest.h"
 #include "Keyboard.h"
@@ -20,6 +22,7 @@
 #include "PhysicalMemoryManager.h"
 #include "PhysicalMemoryTest.h"
 #include "Pic.h"
+#include "Ps2Mouse.h"
 #include "RtcClock.h"
 #include "Scheduler.h"
 #include "SchedulerTest.h"
@@ -151,7 +154,10 @@ void kernel_main(const BootInformation *boot_info) {
     scheduler_initialize();
     scheduler_run_self_tests();
 
+    (void)framebuffer_driver_init(boot_info);
+    input_event_initialize();
     (void)keyboard_driver_init();
+    (void)ps2_mouse_driver_init();
     (void)pci_driver_init();
     pci_log_devices();
 
@@ -185,7 +191,7 @@ void kernel_main(const BootInformation *boot_info) {
         serial_write_line(")");
     }
 
-    serial_write_line("[DOS] Milestone 11 Networking And Advanced Drivers Initialized");
+    serial_write_line("[DOS] Milestone 12 Graphics And Desktop Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

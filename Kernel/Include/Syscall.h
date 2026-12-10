@@ -29,6 +29,9 @@
 #define SYS_NET_PING    17ULL
 #define SYS_NET_SET_DNS 18ULL
 #define SYS_RTC_TIME    19ULL
+#define SYS_GFX_INFO    20ULL
+#define SYS_GFX_MAP     21ULL
+#define SYS_INPUT_POLL  22ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -104,6 +107,20 @@ typedef struct DosRtcTime {
     uint8_t second;
     uint8_t reserved;
 } DosRtcTime;
+
+typedef struct DosFramebufferInfo {
+    uint64_t mapped_address;
+    uint64_t width;
+    uint64_t height;
+    uint64_t pitch;
+    uint64_t size_bytes;
+    uint16_t bpp;
+    uint8_t red_shift;
+    uint8_t green_shift;
+    uint8_t blue_shift;
+    uint8_t available;
+    uint8_t reserved[2];
+} DosFramebufferInfo;
 
 /* Must Match Exact Register Push Order In UserEntry.asm (syscall_entry). */
 typedef struct SyscallFrame {

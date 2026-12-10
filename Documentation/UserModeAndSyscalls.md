@@ -51,6 +51,9 @@ System Calls Use The `x86_64` `SYSCALL`/`SYSRET` Instructions Configured Through
 | `17` | `SYS_NET_PING` | `int64_t sys_net_ping(uint32_t target_ip, uint32_t *out_rtt_ms)` | Sends ARP + ICMP Echo Request And Measures Round-Trip Time |
 | `18` | `SYS_NET_SET_DNS` | `int64_t sys_net_set_dns(uint32_t dns_ip, uint16_t dns_port)` | Overrides Configured DNS Server Endpoint |
 | `19` | `SYS_RTC_TIME` | `int64_t sys_rtc_time(DosRtcTime *out_time)` | Reads Current UTC Date/Time From `MC146818` CMOS RTC |
+| `20` | `SYS_GFX_INFO` | `int64_t sys_gfx_info(DosFramebufferInfo *info)` | Reads Linear Framebuffer Geometry And Pixel Shifts |
+| `21` | `SYS_GFX_MAP` | `int64_t sys_gfx_map(DosFramebufferInfo *info)` | Maps `32`-BPP Framebuffer Pages Into User Space (`0x0000400000000000`) |
+| `22` | `SYS_INPUT_POLL` | `int64_t sys_input_poll(DosInputEvent *ev, uint64_t timeout_ms)` | Pops Next Unified Keyboard Or Mouse Event (`1`=Event, `0`=Timeout) |
 
 ## User Pointer Validation Rules
 

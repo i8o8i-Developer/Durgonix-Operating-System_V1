@@ -18,13 +18,13 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 | 9 | User Mode And System Calls | Completed | `SYSCALL`/`SYSRET` ABI V1, Pointer Validation, `ELF64` User Loader (`/System/HelloUser.elf`), And Ring 3 `#PF` Containment (`/System/FaultUser.elf`) Verified In QEMU |
 | 10 | User-Space Runtime And Shell | Completed | User C Runtime (`Crt0.asm`, `DosUserRuntime.c`), Expanded ABI V1 (`SYS_READ`..`SYS_FS_READ`), Interactive Shell (`/System/Shell.elf`), And Fault Isolation Verified In QEMU |
 | 11 | Networking And Advanced Drivers | Completed | Intel `E1000`/`E1000E` NIC, `MC146818` RTC, Ethernet/ARP/IPv4/ICMP/UDP/TCP/DNS/Sockets, And Ring 3 `NetTest.elf` Verified In QEMU |
-| 12 | Graphics And Desktop | Next | Framebuffer Interface, Graphics Primitives, Input Events, Window Manager, And GUI Utilities |
-| 13 | Custom Bootloader And Installation | Pending | Custom UEFI Boot Application Replacing Limine |
+| 12 | Graphics And Desktop | Completed | Linear Framebuffer (`1280x800@32`), `IRQ12` PS/2 Mouse, `DosInputEvent`, User-Space `DosGfx`/Window Manager (`/System/Desktop.elf`) Verified In QEMU |
+| 13 | Custom Bootloader And Installation | Next | Custom UEFI Boot Application (`BOOTX64.EFI`), DOS Boot Protocol V1, Bootable Disk Image, And Self-Hosting Removal Of Limine |
 
 ## Next Immediate Tasks
 
-1. Begin **Milestone 12 — Graphics And Desktop**:
-   - Define A Bootloader-Provided Linear Framebuffer Graphics Interface (`32`-BPP Pixel/Blit/Clip Primitives).
-   - Implement Font Rendering And Dirty-Region Graphics Compositing Primitives.
-   - Add Unified Keyboard/Mouse Input Event Abstractions (`KeyEvent`, Pointer State).
-   - Design A Simple Window Manager, Minimal GUI Toolkit, And Initial Desktop Shell/Utilities Verified In QEMU.
+1. Begin **Milestone 13 — Custom Bootloader And Installation**:
+   - Design And Build A Freestanding Custom UEFI Boot Application (`BOOTX64.EFI` Compiled Without Limine).
+   - Define Versioned **DOS Boot Protocol V1** (`BootInformation` Struct With Direct Kernel ELF64 Loading, HHDM Page-Table Setup, UEFI Memory Map Translation, And GOP Linear Framebuffer Handoff).
+   - Remove Limine From The Bootable Image Pipeline And Verify End-To-End Custom UEFI Boot, All Kernel Subsystems, `DFS V1`, User Shell, Networking, And Desktop In QEMU.
+   - Create A Clean Installation/Image Packaging Tool And Document Virtual & Physical Hardware Boot Notes.

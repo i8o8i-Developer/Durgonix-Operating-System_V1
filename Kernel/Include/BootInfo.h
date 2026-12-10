@@ -46,9 +46,14 @@ typedef struct BootInformation {
     uint64_t total_memory_bytes;
     PhysicalMemoryRegion memory_regions[MAX_BOOT_MEMORY_REGIONS];
     bool has_framebuffer;
+    uint64_t framebuffer_address;
     uint64_t framebuffer_width;
     uint64_t framebuffer_height;
+    uint64_t framebuffer_pitch;
     uint16_t framebuffer_bpp;
+    uint8_t framebuffer_red_shift;
+    uint8_t framebuffer_green_shift;
+    uint8_t framebuffer_blue_shift;
 } BootInformation;
 
 void kernel_main(const BootInformation *boot_info);

@@ -3,8 +3,10 @@
 #include "CpuControl.h"
 #include "Cpuid.h"
 #include "Dns.h"
+#include "Framebuffer.h"
 #include "FreestandingRuntime.h"
 #include "Gdt.h"
+#include "InputEvent.h"
 #include "Ipv4.h"
 #include "KernelHeap.h"
 #include "Keyboard.h"
@@ -567,6 +569,85 @@ static int64_t handle_sys_rtc_time(const ActiveUserProcess *proc, uint64_t user_
     return SYSCALL_OK;
 }
 
+static void fill_user_fb_info(const FramebufferInfo *fb, uint64_t mapped_vaddr, DosFramebufferInfo *out_info) {
+    memzero(out_info, sizeof(*out_info));
+    out_info->mapped_address = mapped_vaddr;
+    out_info->width = fb->width;
+    out_info->height = fb->height;
+    out_info->pitch = fb->pitch;
+    out_info->size_bytes = fb->size_bytes;
+    out_info->bpp = fb->bpp;
+    out_info->red_shift = fb->red_shift;
+    out_info->green_shift = fb->green_shift;
+    out_info->blue_shift = fb->blue_shift;
+    out_info->available = fb->available ? 1U : 0U;
+}
+
+static int64_t handle_sys_gfx_info(const ActiveUserProcess *proc, uint64_t user_info_ptr) {
+    if (!syscall_validate_user_buffer(&proc->address_space,
+                                      user_info_ptr,
+                                      sizeof(DosFramebufferInfo),
+                                      true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    FramebufferInfo fb;
+    framebuffer_get_info(&fb);
+    if (!fb.available) {
+        return SYSCALL_ERR_NOT_FOUND;
+    }
+
+    DosFramebufferInfo out_info;
+    fill_user_fb_info(&fb, 0ULL, &out_info);
+    *(DosFramebufferInfo *)(uintptr_t)user_info_ptr = out_info;
+    return SYSCALL_OK;
+}
+
+static int64_t handle_sys_gfx_map(const ActiveUserProcess *proc, uint64_t user_info_ptr) {
+    if (!syscall_validate_user_buffer(&proc->address_space,
+                                      user_info_ptr,
+                                      sizeof(DosFramebufferInfo),
+                                      true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+
+    FramebufferInfo fb;
+    framebuffer_get_info(&fb);
+    if (!fb.available) {
+        return SYSCALL_ERR_NOT_FOUND;
+    }
+
+    AddressSpace target_space = proc->address_space;
+    if (!framebuffer_map_for_user(&target_space, USER_FRAMEBUFFER_VIRTUAL_BASE)) {
+        return SYSCALL_ERR_IO;
+    }
+
+    DosFramebufferInfo out_info;
+    fill_user_fb_info(&fb, USER_FRAMEBUFFER_VIRTUAL_BASE, &out_info);
+    *(DosFramebufferInfo *)(uintptr_t)user_info_ptr = out_info;
+    return SYSCALL_OK;
+}
+
+static int64_t handle_sys_input_poll(const ActiveUserProcess *proc,
+                                     uint64_t user_ev_ptr,
+                                     uint64_t timeout_ms) {
+    if (!syscall_validate_user_buffer(&proc->address_space,
+                                      user_ev_ptr,
+                                      sizeof(DosInputEvent),
+                                      true)) {
+        return SYSCALL_ERR_FAULT;
+    }
+    if (timeout_ms > 5000ULL) {
+        timeout_ms = 5000ULL;
+    }
+
+    DosInputEvent ev;
+    memzero(&ev, sizeof(ev));
+    bool got = input_event_poll(&ev, timeout_ms);
+    *(DosInputEvent *)(uintptr_t)user_ev_ptr = ev;
+    return got ? 1LL : 0LL;
+}
+
 void syscall_dispatch(SyscallFrame *frame) {
     const ActiveUserProcess *proc = user_process_get_active();
     if (frame == NULL || proc == NULL) {
@@ -640,6 +721,15 @@ void syscall_dispatch(SyscallFrame *frame) {
             break;
         case SYS_RTC_TIME:
             frame->rax = (uint64_t)handle_sys_rtc_time(proc, frame->rdi);
+            break;
+        case SYS_GFX_INFO:
+            frame->rax = (uint64_t)handle_sys_gfx_info(proc, frame->rdi);
+            break;
+        case SYS_GFX_MAP:
+            frame->rax = (uint64_t)handle_sys_gfx_map(proc, frame->rdi);
+            break;
+        case SYS_INPUT_POLL:
+            frame->rax = (uint64_t)handle_sys_input_poll(proc, frame->rdi, frame->rsi);
             break;
         default:
             frame->rax = (uint64_t)SYSCALL_ERR_NOSYS;

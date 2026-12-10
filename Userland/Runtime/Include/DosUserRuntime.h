@@ -27,6 +27,9 @@
 #define SYS_NET_PING    17ULL
 #define SYS_NET_SET_DNS 18ULL
 #define SYS_RTC_TIME    19ULL
+#define SYS_GFX_INFO    20ULL
+#define SYS_GFX_MAP     21ULL
+#define SYS_INPUT_POLL  22ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -41,6 +44,11 @@
 
 #define DOS_SOCK_DGRAM          1U
 #define DOS_SOCK_STREAM         2U
+
+#define DOS_INPUT_NONE          0U
+#define DOS_INPUT_KEY           1U
+#define DOS_INPUT_MOUSE_MOVE    2U
+#define DOS_INPUT_MOUSE_BUTTON  3U
 
 #define DOS_IPV4(a, b, c, d) \
     ((((uint32_t)(a) & 0xFFU) << 24U) | \
@@ -106,6 +114,32 @@ typedef struct DosRtcTime {
     uint8_t reserved;
 } DosRtcTime;
 
+typedef struct DosFramebufferInfo {
+    uint64_t mapped_address;
+    uint64_t width;
+    uint64_t height;
+    uint64_t pitch;
+    uint64_t size_bytes;
+    uint16_t bpp;
+    uint8_t red_shift;
+    uint8_t green_shift;
+    uint8_t blue_shift;
+    uint8_t available;
+    uint8_t reserved[2];
+} DosFramebufferInfo;
+
+typedef struct DosInputEvent {
+    uint32_t type;
+    int32_t dx;
+    int32_t dy;
+    int32_t x;
+    int32_t y;
+    uint8_t ascii;
+    uint8_t scancode;
+    uint8_t pressed;
+    uint8_t buttons;
+} DosInputEvent;
+
 extern int64_t user_syscall0(uint64_t num);
 extern int64_t user_syscall1(uint64_t num, uint64_t arg0);
 extern int64_t user_syscall2(uint64_t num, uint64_t arg0, uint64_t arg1);
@@ -135,6 +169,9 @@ int64_t dos_net_resolve(const char *hostname, uint32_t *out_ipv4);
 int64_t dos_net_ping(uint32_t target_ipv4, uint32_t *out_rtt_ms);
 int64_t dos_net_set_dns(uint32_t dns_ipv4, uint16_t dns_port);
 int64_t dos_rtc_time(DosRtcTime *out_time);
+int64_t dos_gfx_info(DosFramebufferInfo *out_info);
+int64_t dos_gfx_map(DosFramebufferInfo *out_info);
+int64_t dos_input_poll(DosInputEvent *out_event, uint64_t timeout_ms);
 
 void *user_memset(void *dest, int value, size_t count);
 void *user_memcpy(void *dest, const void *src, size_t count);
