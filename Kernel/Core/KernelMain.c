@@ -9,7 +9,11 @@
 #include "Panic.h"
 #include "PhysicalMemoryManager.h"
 #include "PhysicalMemoryTest.h"
+#include "Pic.h"
+#include "Scheduler.h"
+#include "SchedulerTest.h"
 #include "Serial.h"
+#include "Timer.h"
 #include "VirtualMemoryManager.h"
 #include "VirtualMemoryTest.h"
 
@@ -92,8 +96,9 @@ void kernel_main(const BootInformation *boot_info) {
     serial_write_hex_u64((uint64_t)cpu_read_ss());
     serial_write_line(")");
 
+    pic_initialize();
     idt_initialize();
-    serial_write_line("[DOS] IDT Loaded (256 Entries, IST1 On #DF)");
+    serial_write_line("[DOS] IDT Loaded (256 Entries, PIC IRQs Remapped 32..47)");
 
     CpuFeatures cpu_features;
     cpuid_detect_features(&cpu_features);
@@ -118,6 +123,10 @@ void kernel_main(const BootInformation *boot_info) {
     heap_run_self_tests();
     heap_log_statistics();
 
+    timer_initialize(TIMER_FREQUENCY_HZ);
+    scheduler_initialize();
+    scheduler_run_self_tests();
+
 #ifdef DOS_TEST_FAULT_PF
     serial_write_line("[DOS TEST] Triggering Deliberate #PF Exception...");
     volatile uint64_t *unmapped_ptr = (volatile uint64_t *)0x0000000060000000ULL;
@@ -125,7 +134,7 @@ void kernel_main(const BootInformation *boot_info) {
     serial_write_line("[DOS TEST] ERROR: Execution Continued After #PF");
 #endif
 
-    serial_write_line("[DOS] Milestone 5 Kernel Heap And Core Runtime Initialized");
+    serial_write_line("[DOS] Milestone 6 Timer And Scheduling Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

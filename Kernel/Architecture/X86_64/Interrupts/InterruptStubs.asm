@@ -1,5 +1,5 @@
 ; DOS — Durgonix Operating System V1
-; IDT Loader And Exception Stubs For x86_64
+; IDT Loader, Exception Stubs, And Hardware IRQ Stubs For x86_64
 
 bits 64
 default rel
@@ -8,8 +8,9 @@ section .text
 
 global idt_load
 global isr_stub_table
+global irq_stub_table
 global isr_stub_spurious
-extern exception_dispatch
+extern interrupt_dispatch
 
 ; void idt_load(const IdtPointer *idtr)
 ; RDI = idtr
@@ -27,6 +28,13 @@ isr_stub_%1:
 %macro ISR_ERR 1
 isr_stub_%1:
     push qword %1
+    jmp isr_common_stub
+%endmacro
+
+%macro IRQ_STUB 2
+irq_stub_%1:
+    push qword 0
+    push qword %2
     jmp isr_common_stub
 %endmacro
 
@@ -63,6 +71,23 @@ ISR_ERR   29
 ISR_ERR   30
 ISR_NOERR 31
 
+IRQ_STUB 0,  32
+IRQ_STUB 1,  33
+IRQ_STUB 2,  34
+IRQ_STUB 3,  35
+IRQ_STUB 4,  36
+IRQ_STUB 5,  37
+IRQ_STUB 6,  38
+IRQ_STUB 7,  39
+IRQ_STUB 8,  40
+IRQ_STUB 9,  41
+IRQ_STUB 10, 42
+IRQ_STUB 11, 43
+IRQ_STUB 12, 44
+IRQ_STUB 13, 45
+IRQ_STUB 14, 46
+IRQ_STUB 15, 47
+
 isr_stub_spurious:
     push qword 0
     push qword 0xFF
@@ -89,7 +114,7 @@ isr_common_stub:
     push r15
 
     mov rdi, rsp
-    call exception_dispatch
+    call interrupt_dispatch
 
     pop r15
     pop r14
@@ -118,4 +143,11 @@ isr_stub_table:
 %rep 32
     dq isr_stub_%+i
 %assign i i+1
+%endrep
+
+irq_stub_table:
+%assign j 0
+%rep 16
+    dq irq_stub_%+j
+%assign j j+1
 %endrep

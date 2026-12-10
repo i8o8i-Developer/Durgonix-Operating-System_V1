@@ -16,6 +16,7 @@ An Independently Designed 64-Bit Monolithic Operating System Kernel For The `x86
 - **Milestone 3 — Physical Memory Management:** Completed And Verified. Full Bootloader Memory Map Parsing, Kernel/Bootloader/Firmware/Framebuffer Reservation, `4 KiB` Physical Page Frame Bitmap Allocator, And Full Exhaustion/Boundary Self-Tests Verified In QEMU (`53271` Free Frames Tested And Released With Zero Leaks).
 - **Milestone 4 — Virtual Memory:** Completed And Verified. `x86_64` 4-Level Paging Abstractions, Canonical Address Validation, `IA32_EFER.NXE` And `CR0.WP` Enforcement, Page Map/Unmap/Protect/Translate Operations, Higher-Half Shared `CR3` Address-Space Switching, And Readable `#PF` Diagnostics Verified In QEMU (`make test`, `make test-pagefault`, And `make test-exception`).
 - **Milestone 5 — Kernel Heap And Core Runtime:** Completed And Verified. Expanded Freestanding String/Memory Utilities And Implemented A VMM-Backed Higher-Half Coalescing Kernel Heap (`0xFFFFC00000000000`, `16`-Byte Aligned, Magic-Guarded Invalid/Double-Free Detection, Dynamic Page Expansion, And Defined OOM Rollback) Verified In QEMU.
+- **Milestone 6 — Timer And Scheduling:** Completed And Verified. Dual `8259` PIC Remapping (`32..47`), `100 Hz` PIT Monotonic Timer, `KernelThread` / `KernelProcess` Structures, `x86_64` Assembly Context Switch (`ContextSwitch.asm`), Preemptive Round-Robin Scheduler (`20 ms` Quantum + `scheduler_yield()`), And IRQ-Safe `Spinlock` Verified Across Concurrent Threads In QEMU.
 
 ## Prerequisites (Ubuntu 24.04 WSL2)
 
@@ -54,8 +55,10 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/CpuAndInterrupts.md](Documentation/CpuAndInterrupts.md) — `x86_64` Boot State, GDT/TSS, IDT, And Exception Diagnostic Path
 - [Documentation/VirtualMemory.md](Documentation/VirtualMemory.md) — `x86_64` 4-Level Paging, Canonical Addresses, And `#PF` Diagnostics
 - [Documentation/KernelHeap.md](Documentation/KernelHeap.md) — Kernel Heap Virtual Layout, Alignment, And Safety Rules
+- [Documentation/TimerAndScheduling.md](Documentation/TimerAndScheduling.md) — `8259` PIC, `100 Hz` PIT Timer, Context Switching, And Scheduler Design
 - [Documentation/Decisions/0001-InitialBootStrategy.md](Documentation/Decisions/0001-InitialBootStrategy.md) — Initial Bootloader Architecture Decision Record
 - [Documentation/Decisions/0002-GdtAndIdtModel.md](Documentation/Decisions/0002-GdtAndIdtModel.md) — Kernel GDT, TSS, And IDT Exception Model Decision Record
 - [Documentation/Decisions/0003-PhysicalMemoryAllocator.md](Documentation/Decisions/0003-PhysicalMemoryAllocator.md) — Physical Page Frame Bitmap Allocator Decision Record
 - [Documentation/Decisions/0004-VirtualMemoryPolicy.md](Documentation/Decisions/0004-VirtualMemoryPolicy.md) — Virtual Memory Mapping Policy And Address-Space Decision Record
 - [Documentation/Decisions/0005-KernelHeapAllocator.md](Documentation/Decisions/0005-KernelHeapAllocator.md) — Coalescing Block Kernel Heap Allocator Decision Record
+- [Documentation/Decisions/0006-SchedulerAndTimerModel.md](Documentation/Decisions/0006-SchedulerAndTimerModel.md) — Preemptive Round-Robin Scheduler And PIC/PIT Timer Decision Record

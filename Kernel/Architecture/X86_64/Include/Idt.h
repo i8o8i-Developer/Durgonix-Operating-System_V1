@@ -8,6 +8,8 @@
 
 #define IDT_ENTRY_COUNT        256U
 #define IDT_EXCEPTION_COUNT    32U
+#define IDT_IRQ_BASE_VECTOR    32U
+#define IDT_IRQ_COUNT          16U
 #define IDT_DOUBLE_FAULT_VEC   8U
 #define IDT_PAGE_FAULT_VEC     14U
 
@@ -29,8 +31,12 @@ typedef struct __attribute__((packed)) IdtPointer {
     uint64_t base;
 } IdtPointer;
 
+typedef void (*IrqHandlerFn)(const InterruptFrame *frame);
+
 void idt_initialize(void);
 bool idt_set_gate(uint16_t vector, uint64_t handler_address, uint8_t ist_index, uint8_t attributes);
+bool idt_register_irq_handler(uint8_t irq_line, IrqHandlerFn handler);
+void interrupt_dispatch(const InterruptFrame *frame);
 void exception_dispatch(const InterruptFrame *frame);
 
 #endif

@@ -26,19 +26,24 @@ C_SOURCES := \
 	Kernel/Architecture/X86_64/CPU/Gdt.c \
 	Kernel/Architecture/X86_64/Interrupts/Exceptions.c \
 	Kernel/Architecture/X86_64/Interrupts/Idt.c \
+	Kernel/Architecture/X86_64/Interrupts/Pic.c \
 	Kernel/Core/FreestandingRuntime.c \
 	Kernel/Core/KernelMain.c \
 	Kernel/Core/Panic.c \
 	Kernel/Drivers/Serial/Serial.c \
+	Kernel/Drivers/Timer/PitTimer.c \
 	Kernel/MemoryManagement/KernelHeap.c \
 	Kernel/MemoryManagement/KernelHeapTest.c \
 	Kernel/MemoryManagement/PhysicalMemoryManager.c \
 	Kernel/MemoryManagement/PhysicalMemoryTest.c \
 	Kernel/MemoryManagement/VirtualMemoryManager.c \
-	Kernel/MemoryManagement/VirtualMemoryTest.c
+	Kernel/MemoryManagement/VirtualMemoryTest.c \
+	Kernel/ProcessManagement/Scheduler.c \
+	Kernel/ProcessManagement/SchedulerTest.c
 
 ASM_SOURCES := \
 	Kernel/Architecture/X86_64/Boot/Entry.asm \
+	Kernel/Architecture/X86_64/CPU/ContextSwitch.asm \
 	Kernel/Architecture/X86_64/CPU/GdtFlush.asm \
 	Kernel/Architecture/X86_64/Interrupts/InterruptStubs.asm
 
@@ -171,9 +176,12 @@ test: $(ISO_IMAGE)
 	@grep -q "\[DOS VMM TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing VMM Self-Test Pass Marker" && exit 1)
 	@grep -q "\[DOS HEAP\] Initialized At" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Heap Init Marker" && exit 1)
 	@grep -q "\[DOS HEAP TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Heap Self-Test Pass Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 5 Kernel Heap And Core Runtime Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 5 Marker" && exit 1)
+	@grep -q "\[DOS TIMER\] PIT Configured" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PIT Timer Marker" && exit 1)
+	@grep -q "\[DOS SCHED\] Preemptive Round-Robin Scheduler Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Scheduler Init Marker" && exit 1)
+	@grep -q "\[DOS SCHED TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Scheduler Self-Test Pass Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 6 Timer And Scheduling Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 6 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 5 Serial Boot, PMM, VMM, And Heap Tests Verified."
+	@echo "[DOS TEST] PASS: Milestone 6 Serial Boot, PMM, VMM, Heap, Timer, And Scheduler Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
 test-exception:
