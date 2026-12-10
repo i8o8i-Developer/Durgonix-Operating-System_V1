@@ -31,7 +31,9 @@ C_SOURCES := \
 	Kernel/Core/Panic.c \
 	Kernel/Drivers/Serial/Serial.c \
 	Kernel/MemoryManagement/PhysicalMemoryManager.c \
-	Kernel/MemoryManagement/PhysicalMemoryTest.c
+	Kernel/MemoryManagement/PhysicalMemoryTest.c \
+	Kernel/MemoryManagement/VirtualMemoryManager.c \
+	Kernel/MemoryManagement/VirtualMemoryTest.c
 
 ASM_SOURCES := \
 	Kernel/Architecture/X86_64/Boot/Entry.asm \
@@ -84,7 +86,7 @@ LDFLAGS := \
 	-z noexecstack \
 	-T $(LINKER_LD)
 
-.PHONY: all kernel iso run debug test test-exception clean distclean check-tools
+.PHONY: all kernel iso run debug test test-exception test-pagefault clean distclean check-tools
 
 all: $(ISO_IMAGE)
 
@@ -163,9 +165,11 @@ test: $(ISO_IMAGE)
 	@grep -q "\[DOS\] CPUID Vendor:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing CPUID Marker" && exit 1)
 	@grep -q "\[DOS PMM\] Physical Memory Map:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PMM Map Marker" && exit 1)
 	@grep -q "\[DOS PMM TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PMM Self-Test Pass Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 3 Physical Memory Management Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 3 Marker" && exit 1)
+	@grep -q "\[DOS VMM\] 4-Level Paging Active" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing VMM Active Marker" && exit 1)
+	@grep -q "\[DOS VMM TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing VMM Self-Test Pass Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 4 Virtual Memory Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 4 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 3 Serial Boot And PMM Tests Verified."
+	@echo "[DOS TEST] PASS: Milestone 4 Serial Boot, PMM, And VMM Tests Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
 test-exception:
@@ -184,8 +188,25 @@ test-exception:
 	@$(MAKE) clean
 	@$(MAKE) $(ISO_IMAGE)
 
+test-pagefault:
+	@echo "[DOS TEST] Building Page-Fault Injection Kernel (#PF)..."
+	@$(MAKE) clean
+	@$(MAKE) EXTRA_CFLAGS="-DDOS_TEST_FAULT_PF" $(ISO_IMAGE)
+	@rm -f $(BUILD_DIR)/SerialPageFault.log
+	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialPageFault.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
+	@test -s $(BUILD_DIR)/SerialPageFault.log || (echo "[DOS TEST] FAIL: Empty Page-Fault Log" && exit 1)
+	@grep -q "Vector: 14 (#PF - Page Fault)" $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Missing #PF Vector Line" && exit 1)
+	@grep -q "Page Fault Address (CR2): 0x0000000060000000" $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Missing CR2 Fault Address" && exit 1)
+	@grep -q "\[DOS #PF DIAGNOSIS\] Supervisor Write Hit Non-Present Page" $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Missing #PF Diagnosis" && exit 1)
+	@grep -q "\[DOS EXCEPTION\] System Halted." $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Missing Halt Confirmation" && exit 1)
+	@! grep -q "Execution Continued After #PF" $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Execution Continued Past #PF" && exit 1)
+	@echo "[DOS TEST] PASS: Deliberate #PF Produced CR2 Diagnostics And Halted."
+	@cat $(BUILD_DIR)/SerialPageFault.log
+	@$(MAKE) clean
+	@$(MAKE) $(ISO_IMAGE)
+
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(ISO_IMAGE) $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 	rm -rf $(LIMINE_DIR)

@@ -53,20 +53,37 @@ static void log_reg_pair(const char *left_name, uint64_t left_val,
 }
 
 static void log_page_fault_details(uint64_t error_code, uint64_t faulting_address) {
+    bool is_present = (error_code & (1ULL << 0)) != 0ULL;
+    bool is_write = (error_code & (1ULL << 1)) != 0ULL;
+    bool is_user = (error_code & (1ULL << 2)) != 0ULL;
+    bool is_rsvd = (error_code & (1ULL << 3)) != 0ULL;
+    bool is_exec = (error_code & (1ULL << 4)) != 0ULL;
+
     serial_write_string("Page Fault Address (CR2): ");
     serial_write_hex_u64(faulting_address);
     serial_write_line("");
     serial_write_string("Page Fault Flags:");
-    serial_write_string(((error_code & (1ULL << 0)) != 0ULL) ? " PRESENT" : " NOT_PRESENT");
-    serial_write_string(((error_code & (1ULL << 1)) != 0ULL) ? " WRITE" : " READ");
-    serial_write_string(((error_code & (1ULL << 2)) != 0ULL) ? " USER" : " SUPERVISOR");
-    if ((error_code & (1ULL << 3)) != 0ULL) {
+    serial_write_string(is_present ? " PRESENT" : " NOT_PRESENT");
+    serial_write_string(is_write ? " WRITE" : " READ");
+    serial_write_string(is_user ? " USER" : " SUPERVISOR");
+    if (is_rsvd) {
         serial_write_string(" RESERVED_BIT");
     }
-    if ((error_code & (1ULL << 4)) != 0ULL) {
+    if (is_exec) {
         serial_write_string(" INSTR_FETCH");
     }
     serial_write_line("");
+
+    serial_write_string("[DOS #PF DIAGNOSIS] ");
+    serial_write_string(is_user ? "User " : "Supervisor ");
+    if (is_exec) {
+        serial_write_string("Instruction Fetch ");
+    } else if (is_write) {
+        serial_write_string("Write ");
+    } else {
+        serial_write_string("Read ");
+    }
+    serial_write_line(is_present ? "Violated Page Protection" : "Hit Non-Present Page");
 }
 
 void exception_dispatch(const InterruptFrame *frame) {

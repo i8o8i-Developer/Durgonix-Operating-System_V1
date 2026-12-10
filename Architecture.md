@@ -4,7 +4,7 @@
 
 **DOS — Durgonix Operating System V1** Is A Monolithic `x86_64` Kernel Designed With Strict Separation Between Architecture-Specific Code, Bootloader Protocol Adapters, Hardware Drivers, And Architecture-Neutral Kernel Logic.
 
-## Current Layered Architecture (Milestone 3)
+## Current Layered Architecture (Milestone 4)
 
 ```text
 +-------------------------------------------------------+
@@ -31,7 +31,7 @@
                            v
 +-------------------------------------------------------+
 |    Memory Management (Kernel/MemoryManagement/:       |
-|       PhysicalMemoryManager.c, PhysicalMemoryTest.c)  |
+|       PMM Frame Bitmap + 4-Level Paging VMM)          |
 +-------------------------------------------------------+
                            |
                            v

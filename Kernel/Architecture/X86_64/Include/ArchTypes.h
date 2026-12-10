@@ -57,6 +57,11 @@ static inline uint64_t cpu_read_cr4(void) {
     return value;
 }
 
+#define IA32_EFER_MSR     0xC0000080U
+#define IA32_EFER_NXE_BIT (1ULL << 11)
+#define CR0_WP_BIT        (1ULL << 16)
+#define CR4_LA57_BIT      (1ULL << 12)
+
 static inline uint16_t cpu_read_cs(void) {
     uint16_t value;
     __asm__ volatile("mov %%cs, %0" : "=r"(value));
@@ -67,6 +72,31 @@ static inline uint16_t cpu_read_ss(void) {
     uint16_t value;
     __asm__ volatile("mov %%ss, %0" : "=r"(value));
     return value;
+}
+
+static inline void cpu_write_cr0(uint64_t value) {
+    __asm__ volatile("mov %0, %%cr0" : : "r"(value) : "memory");
+}
+
+static inline void cpu_write_cr3(uint64_t pml4_physical_address) {
+    __asm__ volatile("mov %0, %%cr3" : : "r"(pml4_physical_address) : "memory");
+}
+
+static inline void cpu_invlpg(uint64_t virtual_address) {
+    __asm__ volatile("invlpg (%0)" : : "r"(virtual_address) : "memory");
+}
+
+static inline uint64_t cpu_read_msr(uint32_t msr_id) {
+    uint32_t low = 0U;
+    uint32_t high = 0U;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(msr_id));
+    return ((uint64_t)high << 32U) | (uint64_t)low;
+}
+
+static inline void cpu_write_msr(uint32_t msr_id, uint64_t value) {
+    uint32_t low = (uint32_t)(value & 0xFFFFFFFFULL);
+    uint32_t high = (uint32_t)((value >> 32U) & 0xFFFFFFFFULL);
+    __asm__ volatile("wrmsr" : : "c"(msr_id), "a"(low), "d"(high) : "memory");
 }
 
 #endif

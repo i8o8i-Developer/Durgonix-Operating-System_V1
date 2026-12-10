@@ -8,6 +8,8 @@
 #include "PhysicalMemoryManager.h"
 #include "PhysicalMemoryTest.h"
 #include "Serial.h"
+#include "VirtualMemoryManager.h"
+#include "VirtualMemoryTest.h"
 
 #include <stddef.h>
 
@@ -107,7 +109,17 @@ void kernel_main(const BootInformation *boot_info) {
     pmm_run_self_tests(boot_info);
     pmm_log_statistics();
 
-    serial_write_line("[DOS] Milestone 3 Physical Memory Management Initialized");
+    vmm_initialize(boot_info);
+    vmm_run_self_tests();
+
+#ifdef DOS_TEST_FAULT_PF
+    serial_write_line("[DOS TEST] Triggering Deliberate #PF Exception...");
+    volatile uint64_t *unmapped_ptr = (volatile uint64_t *)0x0000000060000000ULL;
+    *unmapped_ptr = 0x444F53ULL;
+    serial_write_line("[DOS TEST] ERROR: Execution Continued After #PF");
+#endif
+
+    serial_write_line("[DOS] Milestone 4 Virtual Memory Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }
