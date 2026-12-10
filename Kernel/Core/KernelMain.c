@@ -20,7 +20,9 @@
 #include "Scheduler.h"
 #include "SchedulerTest.h"
 #include "Serial.h"
+#include "Syscall.h"
 #include "Timer.h"
+#include "UserModeTest.h"
 #include "VirtualMemoryManager.h"
 #include "VirtualMemoryTest.h"
 
@@ -155,7 +157,10 @@ void kernel_main(const BootInformation *boot_info) {
     drivers_run_self_tests();
     filesystem_run_self_tests();
 
-    serial_write_line("[DOS] Milestone 8 Storage And Durgonix File System (DFS V1) Initialized");
+    syscall_initialize();
+    user_mode_run_self_tests();
+
+    serial_write_line("[DOS] Milestone 9 User Mode And System Calls Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

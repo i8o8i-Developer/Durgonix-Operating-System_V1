@@ -46,5 +46,7 @@ typedef struct __attribute__((packed)) GdtPointer {
 } GdtPointer;
 
 void gdt_initialize(void);
+void gdt_set_kernel_stack(uint64_t rsp0);
+uint64_t gdt_get_kernel_stack(void);
 
 #endif

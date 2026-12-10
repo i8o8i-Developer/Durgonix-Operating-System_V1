@@ -58,6 +58,10 @@ static inline uint64_t cpu_read_cr4(void) {
 }
 
 #define IA32_EFER_MSR     0xC0000080U
+#define IA32_STAR_MSR     0xC0000081U
+#define IA32_LSTAR_MSR    0xC0000082U
+#define IA32_FMASK_MSR    0xC0000084U
+#define IA32_EFER_SCE_BIT (1ULL << 0)
 #define IA32_EFER_NXE_BIT (1ULL << 11)
 #define CR0_WP_BIT        (1ULL << 16)
 #define CR4_LA57_BIT      (1ULL << 12)

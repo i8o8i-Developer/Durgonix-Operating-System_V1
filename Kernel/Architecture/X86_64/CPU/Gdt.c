@@ -73,3 +73,11 @@ void gdt_initialize(void) {
     gdt_flush(&g_gdtr, GDT_KERNEL_CODE_SELECTOR, GDT_KERNEL_DATA_SELECTOR);
     tss_flush(GDT_TSS_SELECTOR);
 }
+
+void gdt_set_kernel_stack(uint64_t rsp0) {
+    g_tss.rsp[0] = rsp0;
+}
+
+uint64_t gdt_get_kernel_stack(void) {
+    return g_tss.rsp[0];
+}

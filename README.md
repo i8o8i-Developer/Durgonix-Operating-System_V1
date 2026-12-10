@@ -19,6 +19,7 @@ An Independently Designed 64-Bit Monolithic Operating System Kernel For The `x86
 - **Milestone 6 — Timer And Scheduling:** Completed And Verified. Dual `8259` PIC Remapping (`32..47`), `100 Hz` PIT Monotonic Timer, `KernelThread` / `KernelProcess` Structures, `x86_64` Assembly Context Switch (`ContextSwitch.asm`), Preemptive Round-Robin Scheduler (`20 ms` Quantum + `scheduler_yield()`), And IRQ-Safe `Spinlock` Verified Across Concurrent Threads In QEMU.
 - **Milestone 7 — Basic Device Drivers:** Completed And Verified. Defined Driver Registry With Failure Reporting, Formalized Serial (`COM1`) And Timer (`PIT`) Drivers, Implemented `i8042` PS/2 Keyboard (`IRQ1`, Scancode Set `1`), PCI Bus Enumeration (`0xCF8`/`0xCFC`), And Q35 `AHCI` SATA DMA Block Driver (`BlockDevice`) Verified Against A Disposable `16 MiB` Disk Image In QEMU.
 - **Milestone 8 — Storage And Filesystem (`DFS V1`):** Completed And Verified. Implemented Filesystem-Agnostic VFS Layer (`Vfs.c`) And Custom From-Scratch **Durgonix File System (`DFS V1`)** (`4 KiB` Blocks, Checksummed Superblock, Allocation Bitmap, `128`-Byte Inodes With Direct + Single-Indirect Addressing, `64`-Byte Directory Entries, And Host `Tools/MakeDfsImage.c`), Verified Read-Only First And Then Full Read-Write + `70000`-Byte Indirect I/O + Remount Persistence In QEMU.
+- **Milestone 9 — User Mode And System Calls:** Completed And Verified. Configured `SYSCALL`/`SYSRET` MSR Boundary (`IA32_STAR`, `IA32_LSTAR`, `IA32_FMASK`, `IA32_EFER.SCE`), `TSS.RSP0` Stack Transitions, Page-Validated System Call ABI V1 (`SYS_ABI_VERSION`, `SYS_GETPID`, `SYS_WRITE`, `SYS_EXIT`), `ELF64` `PT_LOAD` User Loader (`UserProcess.c`, `ElfLoader.c`), And Ring 3 Fault Containment Verified With `/System/HelloUser.elf` And `/System/FaultUser.elf` In QEMU.
 
 ## Prerequisites (Ubuntu 24.04 WSL2)
 
@@ -60,6 +61,7 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/TimerAndScheduling.md](Documentation/TimerAndScheduling.md) — `8259` PIC, `100 Hz` PIT Timer, Context Switching, And Scheduler Design
 - [Documentation/DeviceDrivers.md](Documentation/DeviceDrivers.md) — Device Driver Model, Register Interfaces, And QEMU `q35` Hardware Scope
 - [Documentation/DurgonixFileSystem.md](Documentation/DurgonixFileSystem.md) — Custom Durgonix File System (`DFS V1`) On-Disk Specification And VFS Integration
+- [Documentation/UserModeAndSyscalls.md](Documentation/UserModeAndSyscalls.md) — Ring 3 Boundary, `SYSCALL`/`SYSRET` ABI V1, Pointer Validation, And `ELF64` Process Isolation
 - [Documentation/Decisions/0001-InitialBootStrategy.md](Documentation/Decisions/0001-InitialBootStrategy.md) — Initial Bootloader Architecture Decision Record
 - [Documentation/Decisions/0002-GdtAndIdtModel.md](Documentation/Decisions/0002-GdtAndIdtModel.md) — Kernel GDT, TSS, And IDT Exception Model Decision Record
 - [Documentation/Decisions/0003-PhysicalMemoryAllocator.md](Documentation/Decisions/0003-PhysicalMemoryAllocator.md) — Physical Page Frame Bitmap Allocator Decision Record
@@ -68,3 +70,4 @@ make test-pagefault  # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/Decisions/0006-SchedulerAndTimerModel.md](Documentation/Decisions/0006-SchedulerAndTimerModel.md) — Preemptive Round-Robin Scheduler And PIC/PIT Timer Decision Record
 - [Documentation/Decisions/0007-DeviceDriverModel.md](Documentation/Decisions/0007-DeviceDriverModel.md) — Device Driver Registry And Q35 AHCI Block Model Decision Record
 - [Documentation/Decisions/0008-VfsAndDfsV1.md](Documentation/Decisions/0008-VfsAndDfsV1.md) — Virtual Filesystem And Custom Durgonix File System (`DFS V1`) Decision Record
+- [Documentation/Decisions/0009-SyscallAbiAndElfModel.md](Documentation/Decisions/0009-SyscallAbiAndElfModel.md) — `SYSCALL`/`SYSRET` ABI V1 And `ELF64` User Process Decision Record

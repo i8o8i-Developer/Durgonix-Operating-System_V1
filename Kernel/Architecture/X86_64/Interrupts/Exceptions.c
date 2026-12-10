@@ -1,6 +1,7 @@
 #include "Idt.h"
 #include "CpuControl.h"
 #include "Serial.h"
+#include "UserProcess.h"
 
 #include <stddef.h>
 
@@ -133,6 +134,11 @@ void exception_dispatch(const InterruptFrame *frame) {
     log_reg_pair("R10   ", frame->r10, "R11   ", frame->r11);
     log_reg_pair("R12   ", frame->r12, "R13   ", frame->r13);
     log_reg_pair("R14   ", frame->r14, "R15   ", frame->r15);
+
+    if ((frame->cs & 3ULL) == 3ULL && user_process_get_active() != NULL) {
+        serial_write_line("[DOS USER FAULT] Fault Originated In Ring 3; Terminating User Process Safely");
+        user_process_abort_from_fault(frame->vector);
+    }
 
     serial_write_line("[DOS EXCEPTION] System Halted.");
     cpu_halt_forever();

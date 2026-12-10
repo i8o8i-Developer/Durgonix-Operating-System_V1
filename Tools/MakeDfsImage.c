@@ -95,28 +95,81 @@ static uint32_t create_dir(HostDfsImage *img, uint32_t parent_id, const char *na
     return id;
 }
 
-static void create_text_file(HostDfsImage *img, uint32_t parent_id, const char *name, const char *text) {
+static void create_file_from_bytes(HostDfsImage *img,
+                                   uint32_t parent_id,
+                                   const char *name,
+                                   const uint8_t *data,
+                                   size_t len) {
+    if (len > (size_t)DFS_DIRECT_BLOCK_COUNT * DFS_BLOCK_SIZE) {
+        fprintf(stderr, "[DOS TOOL] File %s Exceeds Direct Block Limit (%zu Bytes)\n", name, len);
+        exit(1);
+    }
+
     uint32_t id = alloc_inode(img);
     DfsInode *node = get_inode_ptr(img, id);
     memset(node, 0, sizeof(*node));
     node->inode_id = id;
     node->type = DFS_NODE_FILE;
-    node->permissions = DFS_PERM_READ | DFS_PERM_WRITE;
+    node->permissions = DFS_PERM_READ | DFS_PERM_WRITE | DFS_PERM_EXEC;
     node->link_count = 1U;
     node->parent_inode = parent_id;
-
-    size_t len = strlen(text);
-    uint32_t blk = alloc_data_block(img);
-    node->direct_blocks[0] = blk;
     node->size_bytes = (uint64_t)len;
-    memcpy(get_block_ptr(img, blk), text, len);
+
+    size_t offset = 0U;
+    uint32_t blk_idx = 0U;
+    while (offset < len) {
+        uint32_t blk = alloc_data_block(img);
+        node->direct_blocks[blk_idx++] = blk;
+        size_t chunk = len - offset;
+        if (chunk > DFS_BLOCK_SIZE) {
+            chunk = DFS_BLOCK_SIZE;
+        }
+        memcpy(get_block_ptr(img, blk), data + offset, chunk);
+        offset += chunk;
+    }
 
     add_dir_entry(img, parent_id, id, DFS_NODE_FILE, name);
 }
 
+static void create_text_file(HostDfsImage *img, uint32_t parent_id, const char *name, const char *text) {
+    create_file_from_bytes(img, parent_id, name, (const uint8_t *)text, strlen(text));
+}
+
+static void create_file_from_host(HostDfsImage *img, uint32_t parent_id, const char *name, const char *host_path) {
+    FILE *in = fopen(host_path, "rb");
+    if (in == NULL) {
+        fprintf(stderr, "[DOS TOOL] Failed To Open Host Input File: %s\n", host_path);
+        exit(1);
+    }
+    if (fseek(in, 0, SEEK_END) != 0) {
+        fclose(in);
+        exit(1);
+    }
+    long raw_size = ftell(in);
+    if (raw_size <= 0) {
+        fclose(in);
+        fprintf(stderr, "[DOS TOOL] Empty Host Input File: %s\n", host_path);
+        exit(1);
+    }
+    rewind(in);
+
+    size_t len = (size_t)raw_size;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    if (buf == NULL || fread(buf, 1U, len, in) != len) {
+        free(buf);
+        fclose(in);
+        fprintf(stderr, "[DOS TOOL] Failed To Read Host Input File: %s\n", host_path);
+        exit(1);
+    }
+    fclose(in);
+
+    create_file_from_bytes(img, parent_id, name, buf, len);
+    free(buf);
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        fprintf(stderr, "Usage: %s <OutputDiskImage>\n", argv[0]);
+    if (argc != 2 && argc != 4) {
+        fprintf(stderr, "Usage: %s <OutputDiskImage> [HelloUser.elf FaultUser.elf]\n", argv[0]);
         return 1;
     }
 
@@ -162,6 +215,11 @@ int main(int argc, char **argv) {
     create_text_file(&img, DFS_ROOT_INODE_ID, "Readme.txt", "Welcome To DOS V1 - Durgonix File System (DFS V1)\n");
     uint32_t sys_dir = create_dir(&img, DFS_ROOT_INODE_ID, "System");
     create_text_file(&img, sys_dir, "Version.txt", "DOS V1 DFS Format 1.0\n");
+
+    if (argc == 4) {
+        create_file_from_host(&img, sys_dir, "HelloUser.elf", argv[2]);
+        create_file_from_host(&img, sys_dir, "FaultUser.elf", argv[3]);
+    }
 
     img.sb->checksum = dfs_compute_superblock_checksum(img.sb);
 

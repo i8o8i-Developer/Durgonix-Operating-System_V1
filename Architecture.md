@@ -4,7 +4,7 @@
 
 **DOS — Durgonix Operating System V1** Is A Monolithic `x86_64` Kernel Designed With Strict Separation Between Architecture-Specific Code, Bootloader Protocol Adapters, Hardware Drivers, And Architecture-Neutral Kernel Logic.
 
-## Current Layered Architecture (Milestone 8)
+## Current Layered Architecture (Milestone 9)
 
 ```text
 +-------------------------------------------------------+
@@ -44,6 +44,17 @@
 +-------------------------------------------------------+
 |  Storage & Filesystem (Kernel/FileSystem/:            |
 |    Virtual Filesystem (VFS) + Durgonix FS (DFS V1))   |
++-------------------------------------------------------+
+                           |
+                           v
++-------------------------------------------------------+
+|  User Mode & Syscall Boundary (ProcessManagement/:    |
+|   UserEntry.asm, Syscall.c, ElfLoader.c, UserProcess) |
++-------------------------------------------------------+
+                           |  SYSCALL / SYSRET (ABI v1)
+                           v
++-------------------------------------------------------+
+|          Userland (Ring 3 ELF64 Binaries)             |
 +-------------------------------------------------------+
                            |
                            v
