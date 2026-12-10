@@ -4,6 +4,8 @@
 #include "Cpuid.h"
 #include "Gdt.h"
 #include "Idt.h"
+#include "KernelHeap.h"
+#include "KernelHeapTest.h"
 #include "Panic.h"
 #include "PhysicalMemoryManager.h"
 #include "PhysicalMemoryTest.h"
@@ -112,6 +114,10 @@ void kernel_main(const BootInformation *boot_info) {
     vmm_initialize(boot_info);
     vmm_run_self_tests();
 
+    heap_initialize();
+    heap_run_self_tests();
+    heap_log_statistics();
+
 #ifdef DOS_TEST_FAULT_PF
     serial_write_line("[DOS TEST] Triggering Deliberate #PF Exception...");
     volatile uint64_t *unmapped_ptr = (volatile uint64_t *)0x0000000060000000ULL;
@@ -119,7 +125,7 @@ void kernel_main(const BootInformation *boot_info) {
     serial_write_line("[DOS TEST] ERROR: Execution Continued After #PF");
 #endif
 
-    serial_write_line("[DOS] Milestone 4 Virtual Memory Initialized");
+    serial_write_line("[DOS] Milestone 5 Kernel Heap And Core Runtime Initialized");
     serial_write_line("[DOS] Idle Halt Loop Entered");
     cpu_halt_forever();
 }

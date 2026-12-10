@@ -11,8 +11,8 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 | 2 | CPU And Architecture Foundations | Completed | GDT, 64-Bit TSS (`IST1`), `256`-Entry IDT, CPUID Detection, And Exception Diagnostics Verified In QEMU (`make test` + `make test-exception`) |
 | 3 | Physical Memory Management | Completed | Full Memory Map Parsing, Safe Region Reservation, `4 KiB` Frame Bitmap Allocator, And Boundary/Exhaustion Tests Verified In QEMU |
 | 4 | Virtual Memory | Completed | 4-Level Paging, Map/Unmap/Protect/Translate, `CR3` Address-Space Switching, And `#PF` Diagnostics Verified In QEMU |
-| 5 | Kernel Heap And Core Runtime | Next | Freestanding Utilities And Kernel Heap Allocator |
-| 6 | Timer And Scheduling | Pending | Monotonic Tick Source, Kernel Threads, Context Switching |
+| 5 | Kernel Heap And Core Runtime | Completed | Freestanding String/Memory Utilities, Coalescing `16`-Byte Aligned Heap (`kmalloc`/`kcalloc`/`krealloc`/`kfree`), Expansion, And Boundary Tests Verified In QEMU |
+| 6 | Timer And Scheduling | Next | Monotonic Tick Source, Kernel Threads, Context Switching |
 | 7 | Basic Device Drivers | Pending | Timer, Keyboard, PCI Enumeration, Block Access |
 | 8 | Storage And Filesystem | Pending | Block Interface, VFS, And Custom From-Scratch Durgonix File System (`DFS V1`) |
 | 9 | User Mode And System Calls | Pending | Ring 3 Transition, Syscall ABI, ELF Loader |
@@ -23,8 +23,8 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 
 ## Next Immediate Tasks
 
-1. Begin **Milestone 5 — Kernel Heap And Core Runtime**:
-   - Expand Freestanding String/Memory Utilities (`strcmp`, `strncmp`, `strnlen`, `strncpy` Or Safe String Helpers).
-   - Design And Implement A Kernel Heap Allocator (`kmalloc`, `kfree`, `krealloc` Or `kcalloc`) Backed By VMM-Mapped Higher-Half Pages And PMM Physical Frames.
-   - Enforce Alignment Rules, Double-Free / Corrupt-Header Detection, And Clean OOM Handling.
-   - Add Focused Tests For Zero-Size, Alignment, Coalescing, Boundary, And Repeated Allocations In QEMU.
+1. Begin **Milestone 6 — Timer And Scheduling**:
+   - Configure The Programmable Interval Timer (PIT) And Legacy PIC (Or APIC Timer With Explicit Vector Mapping) To Deliver A Monotonic Tick Source.
+   - Implement IRQ Stubs And Clean Hardware Interrupt Dispatch Inside The IDT.
+   - Define `KernelThread` Structures With Heap-Allocated Kernel Stacks.
+   - Implement `x86_64` Assembly Context Switching And A Preemptive/Cooperative Scheduler With Observable Serial Diagnostics In QEMU.

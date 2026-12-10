@@ -30,6 +30,8 @@ C_SOURCES := \
 	Kernel/Core/KernelMain.c \
 	Kernel/Core/Panic.c \
 	Kernel/Drivers/Serial/Serial.c \
+	Kernel/MemoryManagement/KernelHeap.c \
+	Kernel/MemoryManagement/KernelHeapTest.c \
 	Kernel/MemoryManagement/PhysicalMemoryManager.c \
 	Kernel/MemoryManagement/PhysicalMemoryTest.c \
 	Kernel/MemoryManagement/VirtualMemoryManager.c \
@@ -167,9 +169,11 @@ test: $(ISO_IMAGE)
 	@grep -q "\[DOS PMM TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing PMM Self-Test Pass Marker" && exit 1)
 	@grep -q "\[DOS VMM\] 4-Level Paging Active" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing VMM Active Marker" && exit 1)
 	@grep -q "\[DOS VMM TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing VMM Self-Test Pass Marker" && exit 1)
-	@grep -q "\[DOS\] Milestone 4 Virtual Memory Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 4 Marker" && exit 1)
+	@grep -q "\[DOS HEAP\] Initialized At" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Heap Init Marker" && exit 1)
+	@grep -q "\[DOS HEAP TEST\] PASS:" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Heap Self-Test Pass Marker" && exit 1)
+	@grep -q "\[DOS\] Milestone 5 Kernel Heap And Core Runtime Initialized" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Milestone 5 Marker" && exit 1)
 	@grep -q "\[DOS\] Idle Halt Loop Entered" $(BUILD_DIR)/SerialBoot.log || (cat $(BUILD_DIR)/SerialBoot.log && echo "[DOS TEST] FAIL: Missing Idle Halt Marker" && exit 1)
-	@echo "[DOS TEST] PASS: Milestone 4 Serial Boot, PMM, And VMM Tests Verified."
+	@echo "[DOS TEST] PASS: Milestone 5 Serial Boot, PMM, VMM, And Heap Tests Verified."
 	@cat $(BUILD_DIR)/SerialBoot.log
 
 test-exception:
