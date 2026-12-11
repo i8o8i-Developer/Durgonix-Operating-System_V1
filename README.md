@@ -26,10 +26,10 @@
 
 ### Design Principles
 
-- **Zero External Runtime Dependencies:** Pure freestanding C11 (`-ffreestanding -nostdlib`) and `x86_64` NASM assembly compiled cleanly with `-Wall -Wextra -Werror -Wshadow -Wconversion`.
-- **Self-Hosted Boot Chain:** Custom PE32+ `BOOTX64.EFI` bootloader implementing **DOS Boot Protocol V1**, automatic `\boot\Kernel.bak` failover recovery, and direct GPT boot disk image creation.
-- **Strong Privilege Isolation:** Higher-half monolithic kernel (`0xFFFFFFFF80000000`) separated from Ring-3 `ELF64` user processes with hardware `W^X` / `NXE` / `CR0.WP` enforcement, stack guard windows, pointer-validated syscalls, and safe fault containment.
-- **Reproducible Verification Gate:** Automated host unit testing (`ASan`/`UBSan`), ring-3 security probes, `RDTSC` micro-benchmarks, stress suites, disk/failure boot checks, and fault-injection regression suites (`10/10` passing via `make test-all`).
+- **Zero External Runtime Dependencies:** Pure Freestanding C11 (`-ffreestanding -nostdlib`) And `x86_64` NASM Assembly Compiled Cleanly With `-Wall -Wextra -Werror -Wshadow -Wconversion`.
+- **Self-Hosted Boot Chain:** Custom PE32+ `BOOTX64.EFI` Bootloader Implementing **DOS Boot Protocol V1**, Automatic `\boot\Kernel.bak` Failover Recovery, And Direct GPT Boot Disk Image Creation.
+- **Strong Privilege Isolation:** Higher-Half Monolithic Kernel (`0xFFFFFFFF80000000`) Separated From Ring-3 `ELF64` User Processes With Hardware `W^X` / `NXE` / `CR0.WP` Enforcement, Stack Guard Windows, Pointer-Validated Syscalls, And Safe Fault Containment.
+- **Reproducible Verification Gate:** Automated Host Unit Testing (`ASan`/`UBSan`), Ring-3 Security Probes, `RDTSC` Micro-Benchmarks, Stress Suites, Disk/Failure Boot Checks, And Fault-Injection Regression Suites (`10/10` Passing Via `make test-all`).
 
 ---
 
@@ -37,22 +37,22 @@
 
 | Subsystem | Implemented Architecture & Key Features | Reference |
 | :--- | :--- | :--- |
-| **UEFI Bootloader** | Custom PE32+ `BOOTX64.EFI` (`x86_64` MS ABI), 4-level HHDM + higher-half mapping, per-segment `W^X`, GOP framebuffer handoff, `\boot\Kernel.bak` backup recovery | [BootFlow.md](Documentation/BootFlow.md) |
-| **CPU & Interrupts** | 64-bit GDT/TSS (`IST1` double-fault stack), `256`-entry IDT, `8259` PIC remapping (`IRQ0..15` -> vectors `32..47`), `CPUID` inspection, full register & `#PF` `CR2` diagnostics | [CpuAndInterrupts.md](Documentation/CpuAndInterrupts.md) |
-| **Memory Management** | `4 KiB` PMM bitmap allocator with `O(1)` permanent-reservation snapshot, canonical 4-level VMM (`NXE` + `CR0.WP`), higher-half `16 MiB` coalescing `KernelHeap` (`0xFFFFC00000000000`) | [VirtualMemory.md](Documentation/VirtualMemory.md) |
-| **Scheduling & Concurrency** | `100 Hz` `8254` PIT monotonic tick, `20 ms` preemptive round-robin `Scheduler`, `x86_64` assembly context switch, IRQ-safe `Spinlock` primitives across allocators, VFS, and queues | [TimerAndScheduling.md](Documentation/TimerAndScheduling.md) |
-| **Custom Filesystem (`DFS V1`)** | From-scratch VFS + `DFS V1` (`4 KiB` blocks, checksummed superblock, bitmap allocator, `128`-byte inodes with direct + indirect blocks, `64`-byte dir entries, host `MakeDfsImage` tool) | [DurgonixFileSystem.md](Documentation/DurgonixFileSystem.md) |
-| **Drivers & Hardware** | Driver registry covering `COM1` UART (`115200` + `IRQ4` RX ring), `i8042` PS/2 keyboard (`IRQ1`) & mouse (`IRQ12`), PCI Mechanism #1, `AHCI` SATA DMA, `MC146818` RTC, Linear Framebuffer | [DeviceDrivers.md](Documentation/DeviceDrivers.md) |
-| **Networking Stack** | Intel `E1000`/`E1000E` (`82540EM`/`82574L`) MMIO DMA driver + `Ethernet`, `ARP`, `IPv4`/`ICMP`, `UDP`, `TCP`, `DNS`, and socket handles exposed to Ring 3 | [NetworkingArchitecture.md](Documentation/NetworkingArchitecture.md) |
-| **User Mode & Syscalls** | Fast `SYSCALL`/`SYSRET` ABI V1 (`24` syscalls `SYS_ABI_VERSION..SYS_POWEROFF`), `ELF64` `PT_LOAD` loader with guard page & `W^X`, bounded `SYS_EXEC` recursion (`<= 6`), `Shell.elf` CLI | [UserModeAndSyscalls.md](Documentation/UserModeAndSyscalls.md) |
-| **Desktop & Boot Experience** | Scrolling boot console (`ConsoleFont8x8`), 5-second wall-clock boot splash animation, multi-user Sign-In/Logout/Reboot/Power Off, double-buffered RAM compositor with 64-bit dirty-rect blitting & mouse-move coalescing | [GraphicsAndDesktop.md](Documentation/GraphicsAndDesktop.md) |
+| **UEFI Bootloader** | Custom PE32+ `BOOTX64.EFI` (`x86_64` MS ABI), 4-Level HHDM + Higher-Half Mapping, Per-Segment `W^X`, GOP Framebuffer Handoff, `\boot\Kernel.bak` Backup Recovery | [BootFlow.md](Documentation/BootFlow.md) |
+| **CPU & Interrupts** | 64-Bit GDT/TSS (`IST1` Double-Fault Stack), `256`-Entry IDT, `8259` PIC Remapping (`IRQ0..15` -> Vectors `32..47`), `CPUID` Inspection, Full Register & `#PF` `CR2` Diagnostics | [CpuAndInterrupts.md](Documentation/CpuAndInterrupts.md) |
+| **Memory Management** | `4 KiB` PMM Bitmap Allocator With `O(1)` Permanent-Reservation Snapshot, Canonical 4-Level VMM (`NXE` + `CR0.WP`), Higher-Half `16 MiB` Coalescing `KernelHeap` (`0xFFFFC00000000000`) | [VirtualMemory.md](Documentation/VirtualMemory.md) |
+| **Scheduling & Concurrency** | `100 Hz` `8254` PIT Monotonic Tick, `20 ms` Preemptive Round-Robin `Scheduler`, `x86_64` Assembly Context Switch, IRQ-Safe `Spinlock` Primitives Across Allocators, VFS, And Queues | [TimerAndScheduling.md](Documentation/TimerAndScheduling.md) |
+| **Custom Filesystem (`DFS V1`)** | From-Scratch VFS + `DFS V1` (`4 KiB` Blocks, Checksummed Superblock, Bitmap Allocator, `128`-Byte Inodes With Direct + Indirect Blocks, `64`-Byte Directory Entries, Host `MakeDfsImage` Tool) | [DurgonixFileSystem.md](Documentation/DurgonixFileSystem.md) |
+| **Drivers & Hardware** | Driver Registry Covering `COM1` UART (`115200` + `IRQ4` RX Ring), `i8042` PS/2 Keyboard (`IRQ1`) & Mouse (`IRQ12`), PCI Mechanism #1, `AHCI` SATA DMA, `MC146818` RTC, Linear Framebuffer | [DeviceDrivers.md](Documentation/DeviceDrivers.md) |
+| **Networking Stack** | Intel `E1000`/`E1000E` (`82540EM`/`82574L`) MMIO DMA Driver + `Ethernet`, `ARP`, `IPv4`/`ICMP`, `UDP`, `TCP`, `DNS`, And Socket Handles Exposed To Ring 3 | [NetworkingArchitecture.md](Documentation/NetworkingArchitecture.md) |
+| **User Mode & Syscalls** | Fast `SYSCALL`/`SYSRET` ABI V1 (`24` Syscalls `SYS_ABI_VERSION..SYS_POWEROFF`), `ELF64` `PT_LOAD` Loader With Guard Page & `W^X`, Bounded `SYS_EXEC` Recursion (`<= 6`), `Shell.elf` CLI | [UserModeAndSyscalls.md](Documentation/UserModeAndSyscalls.md) |
+| **Desktop & Boot Experience** | Scrolling Boot Console (`ConsoleFont8x8`), 5-Second Wall-Clock Boot Splash Animation, Multi-User Sign-In/Logout/Reboot/Power Off, Double-Buffered RAM Compositor With 64-Bit Dirty-Rect Blitting & Mouse-Move Coalescing | [GraphicsAndDesktop.md](Documentation/GraphicsAndDesktop.md) |
 
 ### Built-In Desktop Applications (`Userland/Desktop/`)
 
-- **DOS Terminal:** Interactive in-desktop Ring-3 command shell (`help`, `ls`, `cat`, `cd`, `run <elf>`, `meminfo`, `netinfo`, `ping`, `rtc`, `logout`, `reboot`, `tty-shell`).
-- **System Monitor:** Live `~1s` hardware telemetry dashboard tracking physical RAM utilization, kernel heap graph history, uptime, and NIC TX/RX packet counters.
-- **File Explorer:** Graphical `DFS V1` browser with Places sidebar (`/`, `/System`, `/User`), back/up navigation, file preview inspector, and double-click `ELF64` execution.
-- **Network Center:** Live NIC link telemetry, gateway `ICMP` ping runner, and in-desktop `/System/NetTest.elf` verification launcher.
+- **DOS Terminal:** Interactive In-Desktop Ring-3 Command Shell (`help`, `ls`, `cat`, `cd`, `run <elf>`, `meminfo`, `netinfo`, `ping`, `rtc`, `logout`, `reboot`, `tty-shell`).
+- **System Monitor:** Live `~1s` Hardware Telemetry Dashboard Tracking Physical RAM Utilization, Kernel Heap Graph History, Uptime, And NIC TX/RX Packet Counters.
+- **File Explorer:** Graphical `DFS V1` Browser With Places Sidebar (`/`, `/System`, `/User`), Back/Up Navigation, File Preview Inspector, And Double-Click `ELF64` Execution.
+- **Network Center:** Live NIC Link Telemetry, Gateway `ICMP` Ping Runner, And In-Desktop `/System/NetTest.elf` Verification Launcher.
 
 ---
 
@@ -94,7 +94,7 @@ sudo apt update && sudo apt install -y \
   python3 gdisk gdb xorriso mtools dosfstools ovmf
 ```
 
-Verify tool readiness from inside `DOS/`:
+Verify Tool Readiness From Inside `DOS/`:
 
 ```bash
 make check-tools
@@ -117,15 +117,15 @@ make debug   # Launch QEMU Paused For GDB Attachment On localhost:1234 (gdb -x .
 
 ### 4. Boot In Oracle VirtualBox
 
-1. Create a **64-bit (`Other / Unknown 64-bit`)** VM with **EFI Enabled (`System -> Motherboard -> Enable EFI`)** and `>= 256 MB` RAM.
-2. Attach `Build/DOSV1.iso` as the Optical Drive and `Build/TestDisk.vdi` (generated with deterministic UUID `{bec8520b-9a0c-4006-abab-4de60a54b2bd}`) on an **AHCI SATA** controller.
-3. Configure **Network -> Adapter 1 -> Intel PRO/1000 MT Desktop (`82540EM`, NAT)** and **PS/2 Mouse / Keyboard** under System Pointing Device.
+1. Create A **64-Bit (`Other / Unknown 64-bit`)** VM With **EFI Enabled (`System -> Motherboard -> Enable EFI`)** And `>= 256 MB` RAM.
+2. Attach `Build/DOSV1.iso` As The Optical Drive And `Build/TestDisk.vdi` (Generated With Deterministic UUID `{bec8520b-9a0c-4006-abab-4de60a54b2bd}`) On An **AHCI SATA** Controller.
+3. Configure **Network -> Adapter 1 -> Intel PRO/1000 MT Desktop (`82540EM`, NAT)** And **PS/2 Mouse / Keyboard** Under System Pointing Device.
 
 ---
 
 ## Automated Verification & Benchmarks
 
-Run the complete release gate suite inside `DOS/`:
+Run The Complete Release Gate Suite Inside `DOS/`:
 
 ```bash
 make test-all
@@ -133,16 +133,16 @@ make test-all
 
 | Suite Target | What It Verifies | Latest Verified Status |
 | :--- | :--- | :--- |
-| `make test-unit` | Host `DFS V1` on-disk layout, bounds & integer-overflow unit checks (`ASan` + `UBSan`) | **PASS** (2s) |
-| `make test` | End-to-end self-hosted UEFI boot, 5s splash marker, `PixelVerify=PASS`, GUI terminal, login & shell fault recovery | **PASS** (83s) |
-| `make test-security` | Ring-3 canonical/kernel pointer rejection, `W^X`, bad-fd hardening & `SYS_EXEC` recursion depth cap (`6`) | **PASS** (13s) |
-| `make test-stress` | Allocator exhaustion, scheduler concurrency & repeated `DFS V1` I/O cycles | **PASS** (90s) |
-| `make test-bench` | `RDTSC`-calibrated micro-benchmarks (`PMM ~515 ns`, `Heap ~682 ns`, `VMM ~1419 ns`, `Yield ~322 ns`) | **PASS** (87s) |
-| `make test-disk-boot` | Direct GPT bootable disk (`Build/DOSBootableDisk.img`) handoff under OVMF UEFI | **PASS** (12s) |
-| `make test-boot-fail` | Recoverable bootloader diagnostic when both `\boot\Kernel.elf` and `\boot\Kernel.bak` are missing | **PASS** (13s) |
-| `make test-reboot` | Clean platform reset triggered via Ring-3 `SYS_REBOOT` syscall | **PASS** (37s) |
-| `make test-pagefault` | Deliberate `#PF` (`CR2 = 0x0000000060000000`) diagnosis & clean halt containment | **PASS** (43s) |
-| `make test-exception` | Deliberate `#UD` (`Vector 6`) full register snapshot & halt containment | **PASS** (42s) |
+| `make test-unit` | Host `DFS V1` On-Disk Layout, Bounds & Integer-Overflow Unit Checks (`ASan` + `UBSan`) | **PASS** (2s) |
+| `make test` | End-To-End Self-Hosted UEFI Boot, 5s Splash Marker, `PixelVerify=PASS`, GUI Terminal, Login & Shell Fault Recovery | **PASS** (83s) |
+| `make test-security` | Ring-3 Canonical/Kernel Pointer Rejection, `W^X`, Bad-FD Hardening & `SYS_EXEC` Recursion Depth Cap (`6`) | **PASS** (13s) |
+| `make test-stress` | Allocator Exhaustion, Scheduler Concurrency & Repeated `DFS V1` I/O Cycles | **PASS** (90s) |
+| `make test-bench` | `RDTSC`-Calibrated Micro-Benchmarks (`PMM ~515 ns`, `Heap ~682 ns`, `VMM ~1419 ns`, `Yield ~322 ns`) | **PASS** (87s) |
+| `make test-disk-boot` | Direct GPT Bootable Disk (`Build/DOSBootableDisk.img`) Handoff Under OVMF UEFI | **PASS** (12s) |
+| `make test-boot-fail` | Recoverable Bootloader Diagnostic When Both `\boot\Kernel.elf` And `\boot\Kernel.bak` Are Missing | **PASS** (13s) |
+| `make test-reboot` | Clean Platform Reset Triggered Via Ring-3 `SYS_REBOOT` Syscall | **PASS** (37s) |
+| `make test-pagefault` | Deliberate `#PF` (`CR2 = 0x0000000060000000`) Diagnosis & Clean Halt Containment | **PASS** (43s) |
+| `make test-exception` | Deliberate `#UD` (`Vector 6`) Full Register Snapshot & Halt Containment | **PASS** (42s) |
 
 **Individual Build Targets:** `make bootloader`, `make kernel`, `make iso`, `make boot-disk`, `make vdi`.
 
