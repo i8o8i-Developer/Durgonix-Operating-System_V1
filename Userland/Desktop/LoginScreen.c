@@ -220,7 +220,7 @@ void play_boot_animation(DesktopState *st) {
                      col);
         }
 
-        uint32_t fade_num = (elapsed_ms < 900ULL) ? (uint32_t)elapsed_ms : 900U;
+        uint32_t fade_num = 320U + (uint32_t)((elapsed_ms < 900ULL) ? ((elapsed_ms * 580ULL) / 900ULL) : 580ULL);
         uint32_t diamond_col = anim_lerp_rgb(s, 8U, 12U, 20U, 74U, 222U, 128U, fade_num, 900U);
         anim_draw_line(ecx, ecy - 25, ecx + 25, ecy, diamond_col);
         anim_draw_line(ecx + 25, ecy, ecx, ecy + 25, diamond_col);
@@ -230,10 +230,7 @@ void play_boot_animation(DesktopState *st) {
         uint32_t mono_col = anim_lerp_rgb(s, 8U, 12U, 20U, 248U, 250U, 252U, fade_num, 900U);
         anim_draw_text(ecx - 8, ecy - 8, "D", mono_col, 2);
 
-        uint32_t title_num = (elapsed_ms > 200ULL) ? (uint32_t)(elapsed_ms - 200ULL) : 0U;
-        if (title_num > 1000U) {
-            title_num = 1000U;
-        }
+        uint32_t title_num = 300U + (uint32_t)((elapsed_ms < 1000ULL) ? ((elapsed_ms * 700ULL) / 1000ULL) : 700ULL);
         uint32_t title_col = anim_lerp_rgb(s, 8U, 12U, 20U, 240U, 248U, 255U, title_num, 1000U);
         uint32_t sub_col = anim_lerp_rgb(s, 8U, 12U, 20U, 56U, 189U, 248U, title_num, 1000U);
         anim_draw_text((ANIM_STAGE_W - (11 * 24)) / 2, 136, "DURGONIX OS", title_col, 3);
@@ -300,8 +297,8 @@ void play_boot_animation(DesktopState *st) {
         }
         for (;;) {
             DosInputEvent ev;
-            while (dos_input_poll(&ev, 0ULL) > 0LL) {
-                /* Drain Early Input Packets So Mouse Jitter Never Short-Circuits The 5s Timer. */
+            for (uint32_t drain = 0U; drain < 64U && dos_input_poll(&ev, 0ULL) > 0LL; drain++) {
+                /* Bound Drain Loop So No Hardware Device Can Stall Animation Pacing. */
             }
             user_memzero(&mi, sizeof(mi));
             if (dos_meminfo(&mi) != SYSCALL_OK) {

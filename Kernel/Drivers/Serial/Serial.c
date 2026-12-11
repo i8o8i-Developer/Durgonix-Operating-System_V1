@@ -28,6 +28,7 @@
 #define UART_IER_RX_DATA_AVAILABLE    0x01U
 
 static bool g_serial_ready = false;
+static bool g_serial_hw_present = false;
 static char g_serial_rx_buffer[SERIAL_RX_BUFFER_CAPACITY];
 static volatile size_t g_serial_rx_head = 0U;
 static volatile size_t g_serial_rx_tail = 0U;
@@ -81,10 +82,13 @@ bool serial_initialize(void) {
 
     bool loopback_ok = (port_in_u8(UART_DATA_REG(COM1_BASE_PORT)) == SERIAL_LOOPBACK_PROBE_BYTE);
 
-    /* Switch To Normal Operational Mode Regardless So Best-Effort Output Remains Possible. */
-    port_out_u8(UART_MODEM_CTRL_REG(COM1_BASE_PORT), UART_MCR_DTR_RTS_OUT2);
+    /* Switch To Normal Operational Mode Only When UART Loopback Succeeded (Avoids 0xFF Floating Bus). */
+    if (loopback_ok) {
+        port_out_u8(UART_MODEM_CTRL_REG(COM1_BASE_PORT), UART_MCR_DTR_RTS_OUT2);
+    }
     g_serial_rx_head = 0U;
     g_serial_rx_tail = 0U;
+    g_serial_hw_present = loopback_ok;
     g_serial_ready = true;
     return loopback_ok;
 }
@@ -109,7 +113,7 @@ bool serial_is_initialized(void) {
 }
 
 bool serial_try_read_char(char *out_char) {
-    if (!g_serial_ready || out_char == NULL) {
+    if (!g_serial_ready || !g_serial_hw_present || out_char == NULL) {
         return false;
     }
 
@@ -121,7 +125,8 @@ bool serial_try_read_char(char *out_char) {
         return true;
     }
 
-    if ((port_in_u8(UART_LINE_STATUS_REG(COM1_BASE_PORT)) & UART_LSR_DATA_READY) != 0U) {
+    uint8_t lsr = port_in_u8(UART_LINE_STATUS_REG(COM1_BASE_PORT));
+    if (lsr != 0xFFU && (lsr & UART_LSR_DATA_READY) != 0U) {
         *out_char = (char)port_in_u8(UART_DATA_REG(COM1_BASE_PORT));
         cpu_restore_interrupts(saved_rflags);
         return true;
@@ -134,7 +139,7 @@ bool serial_try_read_char(char *out_char) {
 void serial_write_char(char character) {
     boot_console_write_char(character);
 
-    if (!g_serial_ready) {
+    if (!g_serial_ready || !g_serial_hw_present) {
         return;
     }
 

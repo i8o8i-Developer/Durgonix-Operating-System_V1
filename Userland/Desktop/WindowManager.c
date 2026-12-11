@@ -299,7 +299,7 @@ bool wm_poll_coalesced_event(DesktopState *st,
     if (out_ev->type == DOS_INPUT_MOUSE_MOVE) {
         DosInputEvent next_ev;
         user_memzero(&next_ev, sizeof(next_ev));
-        while (dos_input_poll(&next_ev, 0ULL) > 0LL) {
+        for (uint32_t drain = 0U; drain < 64U && dos_input_poll(&next_ev, 0ULL) > 0LL; drain++) {
             if (next_ev.type == DOS_INPUT_MOUSE_MOVE) {
                 *out_ev = next_ev;
                 if (st != NULL) {
