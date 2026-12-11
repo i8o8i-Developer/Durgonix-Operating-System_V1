@@ -18,9 +18,12 @@ Inspected On `2026-12-10` Inside `Ubuntu-24.04` WSL2:
 | `ld` | Installed | `GNU ld (GNU Binutils for Ubuntu) 2.42` (`/usr/bin/ld`) | ELF64 Kernel Linker |
 | `objdump` | Installed | `GNU objdump (GNU Binutils for Ubuntu) 2.42` (`/usr/bin/objdump`) | Disassembler |
 | `readelf` | Installed | `GNU readelf (GNU Binutils for Ubuntu) 2.42` (`/usr/bin/readelf`) | ELF Header And Section Inspector |
-| `curl` | Installed | `curl 8.5.0` (`/usr/bin/curl`) | Fetching Pinned Bootloader Binaries |
+| `curl` | Optional | `curl 8.5.0` (`/usr/bin/curl`) | Optional Download Utility |
 | `nasm` | Installed | `NASM version 2.16.01` | `x86_64` Assembler |
 | `qemu-system-x86_64` | Installed | `QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)` | `x86_64` Virtual Machine Emulator |
+| `qemu-img` | Installed | `qemu-img version 8.2.2` (`qemu-utils`) | Raw-To-VDI Conversion For VirtualBox (`make vdi`) |
+| `python3` | Installed | `Python 3.12.3` (`/usr/bin/python3`) | Mock Echo/DNS Harness (`TestShellQEMU.sh`) & Deterministic VDI UUID Writer |
+| `sgdisk` | Installed | `GPT fdisk 1.0.10` (`gdisk`) | GPT ESP/DFS Partitioning (`InstallDOS.sh`) |
 | `gdb` | Installed | `GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1` | Kernel Debugger |
 | `xorriso` | Installed | `xorriso 1.5.6` | Bootable ISO Image Builder |
 | `mtools` | Installed | `mtools (GNU mtools) 4.0.43` | FAT Filesystem Utilities |
@@ -55,5 +58,5 @@ Observed Disassembly Output:
 Run The Following Command Inside Your `Ubuntu-24.04` WSL2 Shell To Install All Missing Milestone 0 And Milestone 1 Tools:
 
 ```bash
-sudo apt update && sudo apt install -y nasm qemu-system-x86 gdb xorriso mtools dosfstools ovmf
+sudo apt update && sudo apt install -y build-essential nasm qemu-system-x86 qemu-utils python3 gdisk gdb xorriso mtools dosfstools ovmf
 ```

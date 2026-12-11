@@ -5,6 +5,8 @@
 #include "Panic.h"
 #include "Serial.h"
 #include "Spinlock.h"
+#include "Timer.h"
+#include "UserProcess.h"
 
 #include <stddef.h>
 
@@ -97,6 +99,7 @@ void scheduler_initialize(void) {
     g_current_quantum = 0U;
     g_scheduler_initialized = true;
 
+    timer_set_tick_callback(scheduler_on_timer_tick);
     serial_write_line("[DOS SCHED] Preemptive Round-Robin Scheduler Initialized (Quantum=20 ms)");
 }
 
@@ -172,6 +175,11 @@ void scheduler_on_timer_tick(uint64_t current_ticks) {
 
     g_current_thread->ticks_executed++;
     g_current_quantum++;
+
+    /* Keep Single-Process Foreground CR3 And TSS.rsp0 Consistent While Ring 3 Executes. */
+    if (user_process_get_active() != NULL) {
+        return;
+    }
 
     if (g_current_quantum >= SCHEDULER_DEFAULT_QUANTUM_TICKS) {
         switch_to_next_irqs_off();

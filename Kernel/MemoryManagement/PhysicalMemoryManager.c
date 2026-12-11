@@ -2,13 +2,17 @@
 #include "FreestandingRuntime.h"
 #include "Panic.h"
 #include "Serial.h"
+#include "Spinlock.h"
 
 #include <stddef.h>
 
 static const BootInformation *g_boot_info = NULL;
 static uint8_t *g_bitmap = NULL;
+static uint8_t *g_reserved_bitmap = NULL;
 static uint64_t g_bitmap_phys_base = 0ULL;
 static uint64_t g_bitmap_size_bytes = 0ULL;
+static uint64_t g_bitmap_total_bytes = 0ULL;
+static Spinlock g_pmm_lock = SPINLOCK_INIT;
 static uint64_t g_total_frames = 0ULL;
 static uint64_t g_free_frames = 0ULL;
 static uint64_t g_allocated_frames = 0ULL;
@@ -160,13 +164,15 @@ void pmm_initialize(const BootInformation *boot_info) {
 
     uint64_t raw_bitmap_bytes = (g_total_frames + 7ULL) / 8ULL;
     g_bitmap_size_bytes = align_up_u64(raw_bitmap_bytes, PAGE_SIZE);
+    g_bitmap_total_bytes = g_bitmap_size_bytes * 2ULL;
 
-    g_bitmap_phys_base = find_bitmap_physical_base(boot_info, g_bitmap_size_bytes);
+    g_bitmap_phys_base = find_bitmap_physical_base(boot_info, g_bitmap_total_bytes);
     if (g_bitmap_phys_base == 0ULL) {
         KERNEL_PANIC("Unable To Locate Usable Memory Region For Frame Bitmap");
     }
 
     g_bitmap = (uint8_t *)(uintptr_t)(boot_info->hhdm_offset + g_bitmap_phys_base);
+    g_reserved_bitmap = g_bitmap + g_bitmap_size_bytes;
 
     /* Safe-By-Default: Mark All Frames And Padding Bits Reserved Before Unmarking Usable RAM. */
     memset(g_bitmap, 0xFF, (size_t)g_bitmap_size_bytes);
@@ -214,11 +220,14 @@ void pmm_initialize(const BootInformation *boot_info) {
         }
     }
 
-    /* Reserve The Frame Bitmap's Own Backing Physical Pages. */
-    uint64_t bitmap_end = g_bitmap_phys_base + g_bitmap_size_bytes;
+    /* Reserve The Frame Bitmaps' Own Backing Physical Pages. */
+    uint64_t bitmap_end = g_bitmap_phys_base + g_bitmap_total_bytes;
     for (uint64_t addr = g_bitmap_phys_base; addr < bitmap_end; addr += PAGE_SIZE) {
         bitmap_set_bit(addr / PAGE_SIZE);
     }
+
+    /* Snapshot Permanent Reservation Mask For O(1) Validation In pmm_free_frame. */
+    memcpy(g_reserved_bitmap, g_bitmap, (size_t)g_bitmap_size_bytes);
 
     g_free_frames = 0ULL;
     for (uint64_t frame = 0ULL; frame < g_total_frames; frame++) {
@@ -233,11 +242,8 @@ void pmm_initialize(const BootInformation *boot_info) {
     g_pmm_initialized = true;
 }
 
-bool pmm_is_frame_permanently_reserved(uint64_t physical_address) {
-    if (!g_pmm_initialized) {
-        return true;
-    }
-    if ((physical_address & (PAGE_SIZE - 1ULL)) != 0ULL) {
+static bool pmm_is_frame_permanently_reserved_locked(uint64_t physical_address) {
+    if (!g_pmm_initialized || (physical_address & (PAGE_SIZE - 1ULL)) != 0ULL) {
         return true;
     }
 
@@ -246,34 +252,13 @@ bool pmm_is_frame_permanently_reserved(uint64_t physical_address) {
         return true;
     }
 
-    if (physical_address >= g_bitmap_phys_base &&
-        physical_address < (g_bitmap_phys_base + g_bitmap_size_bytes)) {
-        return true;
-    }
+    uint64_t byte_index = frame_index >> 3U;
+    uint8_t bit_mask = (uint8_t)(1U << (frame_index & 7ULL));
+    return (g_reserved_bitmap[byte_index] & bit_mask) != 0U;
+}
 
-    bool inside_usable = false;
-    for (uint64_t i = 0; i < g_boot_info->memory_region_count; i++) {
-        const PhysicalMemoryRegion *region = &g_boot_info->memory_regions[i];
-        if (region->length_bytes == 0ULL) {
-            continue;
-        }
-
-        if (region->region_type != MEMORY_REGION_USABLE) {
-            uint64_t res_start = align_down_u64(region->base_address, PAGE_SIZE);
-            uint64_t res_end = align_up_u64(safe_region_end(region), PAGE_SIZE);
-            if (physical_address >= res_start && physical_address < res_end) {
-                return true;
-            }
-        } else {
-            uint64_t use_start = align_up_u64(region->base_address, PAGE_SIZE);
-            uint64_t use_end = align_down_u64(safe_region_end(region), PAGE_SIZE);
-            if (physical_address >= use_start && physical_address < use_end) {
-                inside_usable = true;
-            }
-        }
-    }
-
-    return !inside_usable;
+bool pmm_is_frame_permanently_reserved(uint64_t physical_address) {
+    return pmm_is_frame_permanently_reserved_locked(physical_address);
 }
 
 static uint64_t scan_free_frame_range(uint64_t start_frame, uint64_t end_frame) {
@@ -316,7 +301,9 @@ static uint64_t scan_free_frame_range(uint64_t start_frame, uint64_t end_frame) 
 }
 
 uint64_t pmm_allocate_frame(void) {
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_pmm_lock);
     if (!g_pmm_initialized || g_free_frames == 0ULL) {
+        spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
         return 0ULL;
     }
 
@@ -326,6 +313,7 @@ uint64_t pmm_allocate_frame(void) {
     }
 
     if (frame == 0ULL) {
+        spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
         return 0ULL;
     }
 
@@ -334,26 +322,22 @@ uint64_t pmm_allocate_frame(void) {
     g_allocated_frames++;
     g_next_search_frame = (frame + 1ULL < g_total_frames) ? (frame + 1ULL) : 1ULL;
 
+    spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
     return frame * PAGE_SIZE;
 }
 
 bool pmm_free_frame(uint64_t physical_address) {
-    if (!g_pmm_initialized) {
-        return false;
-    }
-    if ((physical_address & (PAGE_SIZE - 1ULL)) != 0ULL) {
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_pmm_lock);
+    if (!g_pmm_initialized || (physical_address & (PAGE_SIZE - 1ULL)) != 0ULL) {
+        spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
         return false;
     }
 
     uint64_t frame = physical_address / PAGE_SIZE;
-    if (frame == 0ULL || frame >= g_total_frames) {
-        return false;
-    }
-    if (pmm_is_frame_permanently_reserved(physical_address)) {
-        return false;
-    }
-    if (!bitmap_test_bit(frame)) {
-        /* Reject Double-Free Attempts Without Corrupting Counters. */
+    if (frame == 0ULL || frame >= g_total_frames ||
+        pmm_is_frame_permanently_reserved_locked(physical_address) ||
+        !bitmap_test_bit(frame)) {
+        spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
         return false;
     }
 
@@ -366,24 +350,27 @@ bool pmm_free_frame(uint64_t physical_address) {
         g_next_search_frame = frame;
     }
 
+    spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
     return true;
 }
 
 bool pmm_is_frame_allocated(uint64_t physical_address) {
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_pmm_lock);
     if (!g_pmm_initialized || (physical_address & (PAGE_SIZE - 1ULL)) != 0ULL) {
+        spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
         return true;
     }
     uint64_t frame = physical_address / PAGE_SIZE;
-    if (frame >= g_total_frames) {
-        return true;
-    }
-    return bitmap_test_bit(frame);
+    bool result = (frame >= g_total_frames) ? true : bitmap_test_bit(frame);
+    spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
+    return result;
 }
 
 void pmm_get_statistics(PhysicalMemoryStatistics *stats) {
     if (stats == NULL) {
         return;
     }
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_pmm_lock);
     stats->total_frames = g_total_frames;
     stats->free_frames = g_free_frames;
     stats->allocated_frames = g_allocated_frames;
@@ -391,6 +378,7 @@ void pmm_get_statistics(PhysicalMemoryStatistics *stats) {
     stats->highest_managed_address = g_highest_managed_address;
     stats->bitmap_physical_address = g_bitmap_phys_base;
     stats->bitmap_size_bytes = g_bitmap_size_bytes;
+    spinlock_release_irqrestore(&g_pmm_lock, saved_rflags);
 }
 
 void pmm_log_memory_map(const BootInformation *boot_info) {

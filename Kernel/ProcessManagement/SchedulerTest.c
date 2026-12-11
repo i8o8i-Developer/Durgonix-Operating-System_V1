@@ -18,7 +18,20 @@ typedef struct WorkerContext {
     bool use_yield;
 } WorkerContext;
 
+typedef struct PreemptComputeContext {
+    volatile uint64_t counter;
+    volatile bool *stop_flag;
+} PreemptComputeContext;
+
 static Spinlock g_test_log_lock = SPINLOCK_INIT;
+
+static void preempt_compute_entry(void *argument) {
+    PreemptComputeContext *ctx = (PreemptComputeContext *)argument;
+    while (!(*ctx->stop_flag)) {
+        ctx->counter++;
+        cpu_pause();
+    }
+}
 
 static bool verify_callee_saved_across_yield(uint64_t tag) {
     uint64_t out_rbx = 0ULL;
@@ -175,4 +188,35 @@ void scheduler_run_self_tests(void) {
     serial_write_string("[DOS SCHED TEST] PASS: Verified 3 Threads, Register Context, And ");
     serial_write_dec_u64(elapsed_ticks);
     serial_write_line(" PIT Ticks");
+
+    /* Verify True 100 Hz Timer Preemption Without Cooperative Yield/Sleep Calls. */
+    volatile bool stop_preempt = false;
+    PreemptComputeContext cmp_a = { .counter = 0ULL, .stop_flag = &stop_preempt };
+    PreemptComputeContext cmp_b = { .counter = 0ULL, .stop_flag = &stop_preempt };
+    KernelThread *t_pa = thread_create("PreemptComputeA", preempt_compute_entry, &cmp_a);
+    KernelThread *t_pb = thread_create("PreemptComputeB", preempt_compute_entry, &cmp_b);
+    if (t_pa == NULL || t_pb == NULL) {
+        KERNEL_PANIC("Failed To Create Preemption Compute Threads");
+    }
+
+    uint64_t pre_deadline = timer_get_ticks() + 200ULL;
+    cpu_enable_interrupts();
+    while ((t_pa->switch_count < 2ULL || t_pb->switch_count < 2ULL ||
+            cmp_a.counter == 0ULL || cmp_b.counter == 0ULL) &&
+           timer_get_ticks() < pre_deadline) {
+        cpu_halt_once();
+    }
+    stop_preempt = true;
+    while ((t_pa->state != THREAD_TERMINATED || t_pb->state != THREAD_TERMINATED) &&
+           timer_get_ticks() < pre_deadline) {
+        scheduler_yield();
+    }
+    cpu_disable_interrupts();
+
+    if (t_pa->state != THREAD_TERMINATED || t_pb->state != THREAD_TERMINATED ||
+        cmp_a.counter == 0ULL || cmp_b.counter == 0ULL) {
+        KERNEL_PANIC("PIT Preemptive Time-Slicing Failed Under Compute Load");
+    }
+    scheduler_reap_terminated();
+    serial_write_line("[DOS SCHED PREEMPT TEST] PASS: Verified True PIT IRQ0 Time-Slice Preemption");
 }

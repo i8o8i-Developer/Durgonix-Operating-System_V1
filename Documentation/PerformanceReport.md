@@ -63,7 +63,7 @@ Measured Read-Only On Host WSL2 `Ubuntu-24.04` Driving QEMU `8.2.2` (`q35`, `256
 
 | Subsystem | Source Files | Lines Of Code | Primary Size Driver |
 | :--- | :--- | :--- | :--- |
-| `Userland` | `12` | `3,806` | `Desktop.c` (`98,806` Bytes Monolithic GUI/App Suite) |
+| `Userland` | `17` | — | Modularized `Desktop.c` Into `WindowManager`, `TerminalApp`, `FileExplorerApp`, `SysMonitorApp`, `LoginScreen` + `SecurityTest`/`DepthBomb` |
 | `Kernel/Drivers` | `15` | `2,910` | AHCI SATA, E1000/E1000E NIC, PS/2, VMMouse, Framebuffer |
 | `Kernel/FileSystem` | `3` | `1,844` | DFS V1 Format, Bitmap/Inode Engine, VFS Dispatch |
 | `Kernel/MemoryManagement` | `6` | `1,727` | PMM Bitmap, 4-Level VMM, Kernel Heap + Self-Tests |
@@ -77,21 +77,21 @@ Measured Read-Only On Host WSL2 `Ubuntu-24.04` Driving QEMU `8.2.2` (`q35`, `256
 
 ---
 
-## 4. Micro-Benchmark Status & Algorithmic Cost Analysis
+## 4. Calibrated Micro-Benchmarks (`make test-bench`) & Algorithmic Analysis
 
-**Audit Finding:** The Repository Currently Contains **Zero `RDTSC` Or High-Precision Timer Micro-Benchmarks**. All Sub-Millisecond Metrics Below Reflect Status `Not Yet Instrumented` Alongside Exact Verified Complexity Bounds From Source Inspection.
+Empirical Sub-Millisecond Latencies Measured In QEMU `q35` (`qemu64`, `256M`, OVMF) With Serialized `RDTSC` (`lfence; rdtsc`) Calibrated Over `10` PIT Ticks At `100 Hz` (**Calibrated TSC = `2301` Cycles/us**):
 
-| Workload Category | Instrumentation Status | Measured Complexity / Hardware Constant Observed In Source | Primary Bottleneck |
-| :--- | :--- | :--- | :--- |
-| **PMM Frame Alloc / Free** | `Not Yet Instrumented` | Linear Bitmap Word Scan From Cursor On Alloc; Every `pmm_free_frame` Executes `pmm_is_frame_permanently_reserved` `O(R)` Region Loop | Per-Free Reserved-Region Table Scan (`PhysicalMemoryManager.c`) |
-| **VMM Map / Unmap / CR3** | `Not Yet Instrumented` | 4-Level Walk Per `4 KiB` Page (`invlpg` Per Mapped/Unmapped Frame; No `2 MiB` Mapping Support) | `4 KiB`-Only Granularity For Linear Framebuffer & User Images (`VirtualMemoryManager.c`) |
-| **Kernel Heap (`kmalloc`/`kfree`)** | `Not Yet Instrumented` | Unordered Linked-List First-Fit Walk `O(B)` Over Header List; No Size-Class Bins Or Free List Index | Linear Walk Degradation Under Heap Fragmentation (`KernelHeap.c`) |
-| **Context Switch (`Scheduler.c`)** | `Not Yet Instrumented` | Co-Operative `scheduler_yield` Active; Preemptive `scheduler_on_timer_tick` Currently Unwired From `100 Hz` (`10 ms`) PIT ISR | Timer-Driven Preemption Latency Unbounded In Compute Loops |
-| **System Call (`SYSCALL`/`SYSRET`)** | `Not Yet Instrumented` | Direct MSR `SYSCALL` Entry (~Tens Of Cycles Hardware + Register Save + Table Dispatch); `SYS_MSLEEP` Busy-Polls At `10 ms` PIT Tick Resolution | Coarse `10 ms` Sleep Granularity; Synchronous Serial Console Logging |
-| **AHCI Storage I/O (`AhciStorage.c`)** | `Not Yet Instrumented` | Synchronous Busy-Wait Loop Up To `10,000,000` Iterations Per Command; `8`-Sector (`4 KiB`) Transfer Cap Per DMA Command | Small `4 KiB` Bounce Cap + Synchronous CPU Polling (No IRQ Driven Completion) |
-| **DFS V1 File I/O (`DfsFileSystem.c`)** | `Not Yet Instrumented` | Synchronous Sector I/O With Zero Buffer Cache; Max File Size `4,259,840 Bytes` (12 Direct + 1024 Single-Indirect Blocks) | Uncached Metadata/Bitmap Reads & Single-Sector/Small-Extent Flushes |
-| **Network (`E1000Net.c`)** | `Not Yet Instrumented` | Polling RX Ring Inside Syscalls / Helpers; TX Wait Loop Up To `2,000,000` Spins; Fixed Gateway Ping Observed At `0 ms` (`<10 ms` PIT Tick) | Polling-Driven RX Drops Under Burst Traffic; No Interrupt-Driven Queue |
-| **User Framebuffer Rendering (`Desktop.c`)** | `Not Yet Instrumented` | Mapped Over `SYSCALL` Without `VMM_FLAG_NO_CACHE` (Write-Back Default Instead Of Write-Combining); Software Pixel Loop On Full Windows | Un-Accelerated CPU Fill Over Unoptimized Page Attributes |
+| Workload Category | Measured Cycles / Op | Estimated Latency / Op | Iterations | Implementation & Residual Constraint |
+| :--- | :--- | :--- | :--- | :--- |
+| **PMM Alloc + Free** | `1187` Cycles | `515 ns` | `500` | `O(1)` Snapshot Bitset Validation (`g_reserved_bitmap` Added In Wave 2) + `Spinlock` |
+| **Kernel Heap `kmalloc(256)` + `kfree`** | `1570` Cycles | `682 ns` | `500` | First-Fit Linked List Under `g_heap_lock`; Guarded Header Validation |
+| **VMM Map + Unmap (`4 KiB`)** | `3266` Cycles | `1419 ns` | `500` | 4-Level Walk + `invlpg` Per `4 KiB` Page Under `g_vmm_lock` |
+| **Scheduler `scheduler_yield()`** | `743` Cycles | `322 ns` | `500` | Callee-Saved Register Frame Swap; True `100 Hz` PIT Preemption Active (`scheduler_on_timer_tick`) |
+| **VFS `stat(/System/Shell.elf)`** | `6,737,761` Cycles | `2,928,188 ns` (`~2.93 ms`) | `100` | Uncached Synchronous AHCI Sector Reads (`8`-Sector / `4 KiB` DMA Bounce Limit) |
+| **System Call (`SYSCALL`/`SYSRET`)** | `Not Separately Timed` | — | — | Tested Via Ring-3 Functional & Security Harnesses (`10 ms` PIT Resolution On `SYS_MSLEEP`) |
+| **DFS V1 File Limits (`DfsFileSystem.c`)** | `N/A` (Capacity Limit) | — | — | Synchronous Sector I/O With Zero Buffer Cache; Max File Size `4,259,840 Bytes` (`16` Direct + `1024` Single-Indirect Blocks) |
+| **Network (`E1000Net.c`)** | `Not Micro-Benchmarked` | `< 10 ms` Ping | `ICMP` | Polling RX Ring (`2,000,000` TX Spin Cap); Fixed Gateway Ping Observed At `0 ms` |
+| **User Framebuffer (`Desktop.elf`)** | `Not Micro-Benchmarked` | — | — | Now Mapped With `VMM_FLAG_NO_CACHE` & Strict Ceiling Validation (`Framebuffer.c`) |
 
 ---
 
@@ -108,8 +108,8 @@ Measured Read-Only On Host WSL2 `Ubuntu-24.04` Driving QEMU `8.2.2` (`q35`, `256
 
 ---
 
-## 6. Next Actions For Phase 2 Performance Sign-Off
+## 6. Phase 2 Stabilization Outcomes (Completed)
 
-1. Gate Boot Tests So Measured Clean Boot Time And Test-Mode Boot Time Are Tracked Independently.
-2. Add A Minimal `RDTSC` + PIT Calibration Module Executed Under `make test-bench` (Non-Default Boot Target).
-3. Implement `O(1)` Or Bitset Fast-Path For `pmm_free_frame` Validation And Interrupt-Driven Completion Paths Once Concurrency Locks Are Active (P0/P1 First).
+1. **Non-Destructive Default Boot:** Destructive LBA `1..2` And `/User` Write Tests Now Run Strictly Under `-DDOS_ENABLE_DESTRUCTIVE_TESTS`.
+2. **Instrumented `RDTSC` Calibration (`make test-bench`):** Verified Real Cycle/Ns Baseline Across `PMM`, `Heap`, `VMM`, `Scheduler`, And `VFS`.
+3. **O(1) PMM Reservation Check (`PhysicalMemoryManager.c`):** Snapshot Reservation Bitset Eliminated Per-Free Memory-Region Table Iteration.

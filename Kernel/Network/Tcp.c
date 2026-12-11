@@ -53,6 +53,38 @@ typedef struct TcpConnection {
 static TcpConnection g_tcp_conns[TCP_MAX_CONNS];
 static uint16_t g_tcp_next_port = 52000U;
 
+static bool tcp_seq_lt(uint32_t a, uint32_t b) {
+    return (int32_t)(a - b) < 0;
+}
+
+static bool tcp_seq_gt(uint32_t a, uint32_t b) {
+    return (int32_t)(a - b) > 0;
+}
+
+static bool tcp_seq_ge(uint32_t a, uint32_t b) {
+    return (int32_t)(a - b) >= 0;
+}
+
+static uint16_t tcp_allocate_local_port(void) {
+    for (uint32_t attempt = 0U; attempt < 13536U; attempt++) {
+        uint16_t candidate = g_tcp_next_port++;
+        if (g_tcp_next_port < 52000U) {
+            g_tcp_next_port = 52000U;
+        }
+        bool busy = false;
+        for (uint32_t i = 0U; i < TCP_MAX_CONNS; i++) {
+            if (g_tcp_conns[i].in_use && g_tcp_conns[i].local_port == candidate) {
+                busy = true;
+                break;
+            }
+        }
+        if (!busy) {
+            return candidate;
+        }
+    }
+    return 52000U;
+}
+
 void tcp_initialize(void) {
     memzero(g_tcp_conns, sizeof(g_tcp_conns));
     g_tcp_next_port = 52000U;
@@ -94,7 +126,8 @@ static DriverStatus send_tcp_segment(const TcpConnection *conn,
     hdr->ack_be = net_htonl(conn->rcv_nxt);
     hdr->data_offset = (uint8_t)(5U << 4U);
     hdr->flags = flags;
-    hdr->window_be = net_htons(TCP_RX_BUF_CAP);
+    size_t window_avail = (conn->rx_len < TCP_RX_BUF_CAP) ? (TCP_RX_BUF_CAP - conn->rx_len) : 0U;
+    hdr->window_be = net_htons((uint16_t)window_avail);
 
     if (payload_len > 0U && payload != NULL) {
         memcpy(seg + sizeof(TcpHeader), payload, payload_len);
@@ -139,11 +172,15 @@ void tcp_handle_packet(uint32_t src_ip, uint32_t dst_ip, const uint8_t *payload,
     }
 
     if ((hdr->flags & TCP_FLAG_RST) != 0U) {
-        conn->state = TCP_STATE_PEER_CLOSED;
+        if (seq == conn->rcv_nxt || conn->state == TCP_STATE_SYN_SENT) {
+            conn->state = TCP_STATE_PEER_CLOSED;
+        }
         return;
     }
 
-    if ((hdr->flags & TCP_FLAG_ACK) != 0U && ack > conn->snd_una) {
+    if ((hdr->flags & TCP_FLAG_ACK) != 0U &&
+        tcp_seq_gt(ack, conn->snd_una) &&
+        !tcp_seq_gt(ack, conn->snd_nxt)) {
         conn->snd_una = ack;
     }
 
@@ -207,10 +244,7 @@ int tcp_connect(uint32_t remote_ip, uint16_t remote_port, uint64_t timeout_ms) {
     conn->state = TCP_STATE_SYN_SENT;
     conn->remote_ip = remote_ip;
     conn->remote_port = remote_port;
-    conn->local_port = g_tcp_next_port++;
-    if (g_tcp_next_port < 52000U) {
-        g_tcp_next_port = 52000U;
-    }
+    conn->local_port = tcp_allocate_local_port();
     conn->snd_nxt = 0x10000000U + ((uint32_t)timer_get_ticks() * 1024U);
     conn->snd_una = conn->snd_nxt;
 
@@ -255,13 +289,14 @@ int64_t tcp_send(int conn_id, const void *data, size_t len) {
     conn->snd_nxt = expected_ack;
 
     uint64_t start_ms = timer_get_uptime_ms();
-    while (conn->snd_una < expected_ack) {
+    while (tcp_seq_lt(conn->snd_una, expected_ack)) {
         ethernet_poll();
-        if (conn->snd_una >= expected_ack) {
+        if (tcp_seq_ge(conn->snd_una, expected_ack)) {
             break;
         }
         if (conn->state == TCP_STATE_PEER_CLOSED ||
             (timer_get_uptime_ms() - start_ms) >= 2000ULL) {
+            conn->snd_nxt = conn->snd_una;
             return -5LL;
         }
         net_delay_or_poll_step();

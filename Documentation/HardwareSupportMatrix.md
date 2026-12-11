@@ -6,7 +6,7 @@ This Document Strictly Defines Every Hardware Device Supported By **DOS — Durg
 
 - **Architecture:** `x86_64` (64-Bit Long Mode, Single Processor Core `BSP`).
 - **Emulated Machine:** QEMU `q35` (`-machine q35 -cpu qemu64`).
-- **Firmware:** OVMF UEFI (`BOOTX64.EFI` -> Limine `9.6.7`).
+- **Firmware:** OVMF UEFI (Custom PE32+ `BOOTX64.EFI` -> `DOS Boot Protocol V1` -> `Kernel.elf`).
 
 ## Supported Hardware Matrix
 

@@ -3,6 +3,7 @@
 #include "Panic.h"
 #include "PhysicalMemoryManager.h"
 #include "Serial.h"
+#include "Spinlock.h"
 #include "VirtualMemoryManager.h"
 
 #include <stddef.h>
@@ -31,6 +32,7 @@ static HeapBlockHeader *g_heap_head = NULL;
 static HeapBlockHeader *g_heap_tail = NULL;
 static uint64_t g_oom_failures = 0ULL;
 static bool g_heap_initialized = false;
+static Spinlock g_heap_lock = SPINLOCK_INIT;
 
 static uint64_t align_up_u64(uint64_t value, uint64_t alignment) {
     uint64_t mask = alignment - 1ULL;
@@ -165,9 +167,28 @@ static HeapBlockHeader *validate_allocated_pointer(void *ptr) {
     if (block->magic != HEAP_BLOCK_MAGIC || block->is_free != 0U) {
         return NULL;
     }
-    if ((block->prev != NULL && block->prev->next != block) ||
-        (block->next != NULL && block->next->prev != block)) {
+    if (block->payload_size > (g_heap_end - addr)) {
         return NULL;
+    }
+    if (block->prev == NULL) {
+        if (block != g_heap_head) {
+            return NULL;
+        }
+    } else {
+        uint64_t prev_addr = (uint64_t)(uintptr_t)block->prev;
+        if (prev_addr < g_heap_start || prev_addr >= (uint64_t)(uintptr_t)block || block->prev->next != block) {
+            return NULL;
+        }
+    }
+    if (block->next == NULL) {
+        if (block != g_heap_tail) {
+            return NULL;
+        }
+    } else {
+        uint64_t next_addr = (uint64_t)(uintptr_t)block->next;
+        if (next_addr <= addr || next_addr >= g_heap_end || block->next->prev != block) {
+            return NULL;
+        }
     }
 
     return block;
@@ -232,7 +253,7 @@ void heap_initialize(void) {
     serial_write_line(" MiB)");
 }
 
-void *kmalloc(size_t size) {
+static void *kmalloc_locked(size_t size) {
     if (!g_heap_initialized || size == 0U) {
         return NULL;
     }
@@ -249,7 +270,7 @@ void *kmalloc(size_t size) {
     HeapBlockHeader *cursor = g_heap_head;
     while (cursor != NULL) {
         if (cursor->magic != HEAP_BLOCK_MAGIC) {
-            KERNEL_PANIC("Kernel Heap Header Corruption Detected During kmalloc");
+            return NULL;
         }
         if (cursor->is_free != 0U && cursor->payload_size >= aligned_size) {
             split_block_if_large(cursor, aligned_size);
@@ -277,21 +298,42 @@ void *kmalloc(size_t size) {
     return NULL;
 }
 
+static bool heap_try_free_locked(void *ptr) {
+    HeapBlockHeader *block = validate_allocated_pointer(ptr);
+    if (block == NULL) {
+        return false;
+    }
+
+    block->is_free = 1U;
+    (void)coalesce_block(block);
+    return true;
+}
+
+void *kmalloc(size_t size) {
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_heap_lock);
+    void *ptr = kmalloc_locked(size);
+    spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
+    return ptr;
+}
+
 void *kcalloc(size_t element_count, size_t element_size) {
     if (element_count == 0U || element_size == 0U) {
         return NULL;
     }
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_heap_lock);
     if (element_count > (SIZE_MAX / element_size)) {
         g_oom_failures++;
+        spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
         serial_write_line("[DOS HEAP] Out Of Memory: Multiplication Overflow In kcalloc");
         return NULL;
     }
 
     size_t total_bytes = element_count * element_size;
-    void *ptr = kmalloc(total_bytes);
+    void *ptr = kmalloc_locked(total_bytes);
     if (ptr != NULL) {
         memzero(ptr, total_bytes);
     }
+    spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
     return ptr;
 }
 
@@ -304,13 +346,16 @@ void *krealloc(void *ptr, size_t new_size) {
         return NULL;
     }
 
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_heap_lock);
     HeapBlockHeader *block = validate_allocated_pointer(ptr);
     if (block == NULL) {
+        spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
         KERNEL_PANIC("Invalid Pointer Passed To krealloc");
     }
 
     if ((uint64_t)new_size > KERNEL_HEAP_MAX_BYTES - sizeof(HeapBlockHeader)) {
         g_oom_failures++;
+        spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
         return NULL;
     }
 
@@ -320,6 +365,7 @@ void *krealloc(void *ptr, size_t new_size) {
         if (block->next != NULL && block->next->is_free != 0U) {
             (void)coalesce_block(block->next);
         }
+        spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
         return ptr;
     }
 
@@ -336,12 +382,14 @@ void *krealloc(void *ptr, size_t new_size) {
             }
             next_block->magic = 0ULL;
             split_block_if_large(block, aligned_new_size);
+            spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
             return ptr;
         }
     }
 
-    void *new_ptr = kmalloc(new_size);
+    void *new_ptr = kmalloc_locked(new_size);
     if (new_ptr == NULL) {
+        spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
         return NULL;
     }
 
@@ -349,19 +397,16 @@ void *krealloc(void *ptr, size_t new_size) {
         ? (size_t)block->payload_size
         : new_size;
     memcpy(new_ptr, ptr, copy_bytes);
-    kfree(ptr);
+    (void)heap_try_free_locked(ptr);
+    spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
     return new_ptr;
 }
 
 bool heap_try_free(void *ptr) {
-    HeapBlockHeader *block = validate_allocated_pointer(ptr);
-    if (block == NULL) {
-        return false;
-    }
-
-    block->is_free = 1U;
-    (void)coalesce_block(block);
-    return true;
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_heap_lock);
+    bool freed = heap_try_free_locked(ptr);
+    spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
+    return freed;
 }
 
 void kfree(void *ptr) {
@@ -374,7 +419,9 @@ void kfree(void *ptr) {
 }
 
 bool heap_verify_integrity(void) {
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_heap_lock);
     if (!g_heap_initialized || g_heap_head == NULL) {
+        spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
         return false;
     }
 
@@ -385,9 +432,11 @@ bool heap_verify_integrity(void) {
     while (cursor != NULL) {
         uint64_t cursor_addr = (uint64_t)(uintptr_t)cursor;
         if (cursor_addr < g_heap_start || cursor_addr >= g_heap_end) {
+            spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
             return false;
         }
         if (cursor->magic != HEAP_BLOCK_MAGIC || cursor->prev != expected_prev) {
+            spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
             return false;
         }
 
@@ -395,9 +444,11 @@ bool heap_verify_integrity(void) {
         if (cursor->next != NULL) {
             uint64_t expected_next = cursor_addr + block_total;
             if ((uint64_t)(uintptr_t)cursor->next != expected_next) {
+                spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
                 return false;
             }
         } else if (cursor != g_heap_tail) {
+            spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
             return false;
         }
 
@@ -406,7 +457,9 @@ bool heap_verify_integrity(void) {
         cursor = cursor->next;
     }
 
-    return accounted_bytes == (g_heap_end - g_heap_start);
+    bool valid = (accounted_bytes == (g_heap_end - g_heap_start));
+    spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
+    return valid;
 }
 
 void heap_get_statistics(HeapStatistics *stats) {
@@ -414,6 +467,7 @@ void heap_get_statistics(HeapStatistics *stats) {
         return;
     }
 
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_heap_lock);
     memzero(stats, sizeof(*stats));
     stats->heap_start_virtual = g_heap_start;
     stats->heap_end_virtual = g_heap_end;
@@ -432,6 +486,7 @@ void heap_get_statistics(HeapStatistics *stats) {
         }
         cursor = cursor->next;
     }
+    spinlock_release_irqrestore(&g_heap_lock, saved_rflags);
 }
 
 void heap_log_statistics(void) {

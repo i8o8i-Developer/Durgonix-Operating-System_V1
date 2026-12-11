@@ -336,6 +336,9 @@ static int64_t handle_sys_fs_list(const ActiveUserProcess *proc,
         kfree(kentries);
         return (status == VFS_ERR_NOT_FOUND) ? SYSCALL_ERR_NOT_FOUND : SYSCALL_ERR_INVALID_ARG;
     }
+    if (entry_count > (size_t)max_entries) {
+        entry_count = (size_t)max_entries;
+    }
 
     DosDirEntry *u_entries = (DosDirEntry *)(uintptr_t)user_entries_ptr;
     size_t base_len = cstr_bounded_length(kernel_path, sizeof(kernel_path));

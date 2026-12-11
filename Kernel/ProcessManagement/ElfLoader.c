@@ -20,6 +20,9 @@
 #define PF_X 0x1U
 #define PF_W 0x2U
 
+/* Reserve Top 64 KiB Of User Canonical Window For Guarded Stack Region. */
+#define ELF_USER_IMAGE_CEILING 0x00007FFFFFFF0000ULL
+
 typedef struct __attribute__((packed)) Elf64Header {
     uint8_t e_ident[16];
     uint16_t e_type;
@@ -138,11 +141,17 @@ bool elf64_load_user_image(AddressSpace *target_space,
     const uint8_t *raw_bytes = (const uint8_t *)elf_data;
     const Elf64ProgramHeader *phdrs = (const Elf64ProgramHeader *)(const void *)(raw_bytes + hdr->e_phoff);
     uint64_t hhdm_offset = vmm_get_hhdm_offset();
+    bool entry_in_executable_segment = false;
 
     for (uint16_t i = 0U; i < hdr->e_phnum; i++) {
         const Elf64ProgramHeader *ph = &phdrs[i];
         if (ph->p_type != PT_LOAD || ph->p_memsz == 0ULL) {
             continue;
+        }
+        /* Enforce Strict W^X: Reject Segments Marked Simultaneously Writable And Executable. */
+        if ((ph->p_flags & (PF_W | PF_X)) == (PF_W | PF_X)) {
+            elf64_release_loaded_frames(out_result);
+            return false;
         }
         if (ph->p_filesz > ph->p_memsz ||
             ph->p_offset > (uint64_t)elf_size ||
@@ -151,8 +160,8 @@ bool elf64_load_user_image(AddressSpace *target_space,
             return false;
         }
         if (ph->p_vaddr < USER_SPACE_MIN_ADDR ||
-            ph->p_vaddr >= USER_SPACE_MAX_ADDR ||
-            ph->p_memsz > (USER_SPACE_MAX_ADDR - ph->p_vaddr)) {
+            ph->p_vaddr >= ELF_USER_IMAGE_CEILING ||
+            ph->p_memsz > (ELF_USER_IMAGE_CEILING - ph->p_vaddr)) {
             elf64_release_loaded_frames(out_result);
             return false;
         }
@@ -168,30 +177,43 @@ bool elf64_load_user_image(AddressSpace *target_space,
         uint64_t seg_start = ph->p_vaddr;
         uint64_t seg_file_end = seg_start + ph->p_filesz;
         uint64_t seg_mem_end = seg_start + ph->p_memsz;
+        if ((ph->p_flags & PF_X) != 0U &&
+            hdr->e_entry >= seg_start &&
+            hdr->e_entry < seg_mem_end) {
+            entry_in_executable_segment = true;
+        }
+
         uint64_t page_start = align_down_u64(seg_start, PAGE_SIZE);
         uint64_t page_end = align_up_u64(seg_mem_end, PAGE_SIZE);
+        if (page_end <= page_start || page_end > ELF_USER_IMAGE_CEILING) {
+            elf64_release_loaded_frames(out_result);
+            return false;
+        }
 
         for (uint64_t page = page_start; page < page_end; page += PAGE_SIZE) {
             uint64_t phys = 0ULL;
-            if (!vmm_translate(target_space, page, &phys, NULL)) {
-                if (out_result->mapped_frame_count >= ELF_MAX_MAPPED_FRAMES) {
-                    elf64_release_loaded_frames(out_result);
-                    return false;
-                }
-                phys = pmm_allocate_frame();
-                if (phys == 0ULL) {
-                    elf64_release_loaded_frames(out_result);
-                    return false;
-                }
-
-                memzero((void *)(uintptr_t)(hhdm_offset + phys), PAGE_SIZE);
-                if (!vmm_map_page(target_space, page, phys, vmm_flags)) {
-                    (void)pmm_free_frame(phys);
-                    elf64_release_loaded_frames(out_result);
-                    return false;
-                }
-                out_result->mapped_frames[out_result->mapped_frame_count++] = phys;
+            /* Reject Overlapping PT_LOAD Pages To Prevent Segment Permission Hijacking. */
+            if (vmm_translate(target_space, page, &phys, NULL)) {
+                elf64_release_loaded_frames(out_result);
+                return false;
             }
+            if (out_result->mapped_frame_count >= ELF_MAX_MAPPED_FRAMES) {
+                elf64_release_loaded_frames(out_result);
+                return false;
+            }
+            phys = pmm_allocate_frame();
+            if (phys == 0ULL) {
+                elf64_release_loaded_frames(out_result);
+                return false;
+            }
+
+            memzero((void *)(uintptr_t)(hhdm_offset + phys), PAGE_SIZE);
+            if (!vmm_map_page(target_space, page, phys, vmm_flags)) {
+                (void)pmm_free_frame(phys);
+                elf64_release_loaded_frames(out_result);
+                return false;
+            }
+            out_result->mapped_frames[out_result->mapped_frame_count++] = phys;
 
             uint64_t copy_start = (page > seg_start) ? page : seg_start;
             uint64_t page_limit = page + PAGE_SIZE;
@@ -205,6 +227,11 @@ bool elf64_load_user_image(AddressSpace *target_space,
                        copy_len);
             }
         }
+    }
+
+    if (!entry_in_executable_segment) {
+        elf64_release_loaded_frames(out_result);
+        return false;
     }
 
     out_result->entry_point = hdr->e_entry;

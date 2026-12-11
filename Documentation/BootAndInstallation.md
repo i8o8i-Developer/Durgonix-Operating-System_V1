@@ -10,8 +10,10 @@
      - `\boot\Kernel.elf` — Primary Higher-Half `x86_64` Kernel.
      - `\boot\Kernel.bak` — Identical Recovery Kernel Fallback Copy.
 2. **GPT Bootable Disk Image (`Build/DOSBootableDisk.img`) & Safe Installer (`Scripts/InstallDOS.sh`):**
-   - Partition `1` (`EF00`, `16 MiB` FAT32 ESP): Holds `\EFI\BOOT\BOOTX64.EFI`, `\boot\Kernel.elf`, And `\boot\Kernel.bak`.
+   - Partition `1` (`EF00`, `16 MiB` `FAT16` ESP; `EfiBoot.img` For El Torito Uses `FAT12`): Holds `\EFI\BOOT\BOOTX64.EFI`, `\boot\Kernel.elf`, And `\boot\Kernel.bak`.
    - Partition `2` (`DFS V1` Root Image): Holds `/Readme.txt` And `/System/{HelloUser,FaultUser,NetTest,Shell,Desktop}.elf`.
+3. **VirtualBox Deterministic-UUID Disks (`Build/TestDisk.vdi`, `Build/DOSBootableDisk.vdi`):**
+   - Built Via `make vdi` (And `make all` For `TestDisk.vdi`) Using `Scripts/ConvertToVdi.py`, Pinning A Deterministic VDI Header Creation/Modification UUID (`bec8520b-9a0c-4006-abab-4de60a54b2bd` For `TestDisk.vdi`) So Rebuilding Never Triggers `MediumWrap` UUID Mismatches In VirtualBox.
 
 ## Recoverable Boot Failure Paths
 

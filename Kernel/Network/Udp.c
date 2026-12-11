@@ -3,6 +3,7 @@
 #include "FreestandingRuntime.h"
 #include "Ipv4.h"
 #include "NetByteOrder.h"
+#include "Spinlock.h"
 #include "Timer.h"
 
 #include <stddef.h>
@@ -35,6 +36,7 @@ typedef struct UdpBinding {
 
 static UdpBinding g_udp_bindings[UDP_MAX_BINDINGS];
 static uint16_t g_udp_next_ephemeral = 49152U;
+static Spinlock g_udp_lock = SPINLOCK_INIT;
 
 void udp_initialize(void) {
     memzero(g_udp_bindings, sizeof(g_udp_bindings));
@@ -146,14 +148,17 @@ void udp_handle_packet(uint32_t src_ip, uint32_t dst_ip, const uint8_t *payload,
 
     uint16_t dst_port = net_ntohs(hdr->dst_port_be);
     uint16_t src_port = net_ntohs(hdr->src_port_be);
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_udp_lock);
     int idx = find_binding_index(dst_port);
     if (idx < 0) {
+        spinlock_release_irqrestore(&g_udp_lock, saved_rflags);
         return;
     }
 
     UdpBinding *binding = &g_udp_bindings[idx];
     uint32_t next_head = (binding->head + 1U) % UDP_RX_QUEUE_DEPTH;
-    if (next_head == binding->tail && binding->queue[binding->head].used) {
+    if (binding->queue[binding->head].used) {
+        spinlock_release_irqrestore(&g_udp_lock, saved_rflags);
         return;
     }
 
@@ -171,6 +176,7 @@ void udp_handle_packet(uint32_t src_ip, uint32_t dst_ip, const uint8_t *payload,
         memcpy(slot->data, payload + sizeof(UdpHeader), data_len);
     }
     binding->head = next_head;
+    spinlock_release_irqrestore(&g_udp_lock, saved_rflags);
 }
 
 int64_t udp_recv(uint16_t local_port,
@@ -192,6 +198,7 @@ int64_t udp_recv(uint16_t local_port,
 
     for (;;) {
         ethernet_poll();
+        uint64_t saved_rflags = spinlock_acquire_irqsave(&g_udp_lock);
         if (binding->queue[binding->tail].used) {
             UdpDatagramSlot *slot = &binding->queue[binding->tail];
             size_t copy_len = (slot->length < max_len) ? slot->length : max_len;
@@ -206,8 +213,10 @@ int64_t udp_recv(uint16_t local_port,
             }
             slot->used = false;
             binding->tail = (binding->tail + 1U) % UDP_RX_QUEUE_DEPTH;
+            spinlock_release_irqrestore(&g_udp_lock, saved_rflags);
             return (int64_t)copy_len;
         }
+        spinlock_release_irqrestore(&g_udp_lock, saved_rflags);
         if ((timer_get_uptime_ms() - start_ms) >= timeout_ms) {
             return -5LL; /* Timeout / No Data */
         }

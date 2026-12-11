@@ -79,6 +79,7 @@ static void test_read_only_stage(const BlockDevice *disk) {
 }
 
 static void test_read_write_stage(const BlockDevice *disk) {
+#ifdef DOS_ENABLE_DESTRUCTIVE_TESTS
     if (vfs_mount_root(dfs_get_driver(), disk, false) != VFS_OK) {
         KERNEL_PANIC("Failed To Remount DFS V1 Image Read-Write");
     }
@@ -182,6 +183,12 @@ static void test_read_write_stage(const BlockDevice *disk) {
     (void)vfs_close(handle);
 
     serial_write_line("[DOS DFS TEST] PASS: Read-Write Create, 70000-Byte Indirect I/O, Truncate, Remove, And Remount");
+#else
+    if (vfs_mount_root(dfs_get_driver(), disk, false) != VFS_OK) {
+        KERNEL_PANIC("Failed To Mount DFS V1 Root Read-Write");
+    }
+    serial_write_line("[DOS DFS TEST] PASS: Clean Non-Destructive Read-Write Mount Verified");
+#endif
 }
 
 void filesystem_run_self_tests(void) {

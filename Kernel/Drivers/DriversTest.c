@@ -61,7 +61,7 @@ static void test_block_device_io(void) {
         KERNEL_PANIC("Failed To Allocate Block Device Test Buffers");
     }
 
-    /* Boundary Checks: Reject Zero Count, Null Buffer, And Out-Of-Range LBA. */
+    /* Always Validate Safe Boundary Rejections (Null, Zero, Past-End LBA). */
     if (block_device_read(NULL, 0ULL, 1U, read_buf) != DRIVER_STATUS_INVALID_ARG ||
         block_device_read(disk, 0ULL, 0U, read_buf) != DRIVER_STATUS_INVALID_ARG ||
         block_device_read(disk, 0ULL, 1U, NULL) != DRIVER_STATUS_INVALID_ARG ||
@@ -70,21 +70,29 @@ static void test_block_device_io(void) {
         KERNEL_PANIC("Block Device Failed To Reject Out-Of-Range Or Invalid Arguments");
     }
 
-    /* Write And Read Back 2 Sectors On Disposable Test Disk At LBA 1..2. */
-    for (size_t i = 0U; i < BLOCK_SECTOR_SIZE * 2U; i++) {
-        write_buf[i] = (uint8_t)((i * 7U + 0x3DU) & 0xFFU);
-    }
-    memzero(read_buf, BLOCK_SECTOR_SIZE * 2U);
-
-    if (block_device_write(disk, 1ULL, 2U, write_buf) != DRIVER_STATUS_OK) {
-        KERNEL_PANIC("Block Device Write Failed");
-    }
     if (block_device_read(disk, 1ULL, 2U, read_buf) != DRIVER_STATUS_OK) {
         KERNEL_PANIC("Block Device Read Failed");
     }
-    if (memcmp(write_buf, read_buf, BLOCK_SECTOR_SIZE * 2U) != 0) {
-        KERNEL_PANIC("Block Device Read-Back Data Mismatch");
+
+#ifdef DOS_ENABLE_DESTRUCTIVE_TESTS
+    /* Never Clobber Primary GPT Partition Headers ("EFI PART") Even In Self-Test Mode. */
+    if (memcmp(read_buf, "EFI PART", 8U) != 0) {
+        for (size_t i = 0U; i < BLOCK_SECTOR_SIZE * 2U; i++) {
+            write_buf[i] = (uint8_t)((i * 7U + 0x3DU) & 0xFFU);
+        }
+        memzero(read_buf, BLOCK_SECTOR_SIZE * 2U);
+
+        if (block_device_write(disk, 1ULL, 2U, write_buf) != DRIVER_STATUS_OK) {
+            KERNEL_PANIC("Block Device Write Failed");
+        }
+        if (block_device_read(disk, 1ULL, 2U, read_buf) != DRIVER_STATUS_OK) {
+            KERNEL_PANIC("Block Device Read Failed");
+        }
+        if (memcmp(write_buf, read_buf, BLOCK_SECTOR_SIZE * 2U) != 0) {
+            KERNEL_PANIC("Block Device Read-Back Data Mismatch");
+        }
     }
+#endif
 
     kfree(write_buf);
     kfree(read_buf);

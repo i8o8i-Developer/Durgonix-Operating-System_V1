@@ -239,6 +239,8 @@ static VfsStatus dfs_get_block_for_inode(DfsContext *ctx,
             }
             inode->direct_blocks[logical_block] = blk;
             *out_inode_dirty = true;
+        } else if (blk < ctx->sb.data_start_block || blk >= ctx->sb.total_blocks) {
+            return VFS_ERR_CORRUPT_FS;
         }
         *out_disk_block = blk;
         return VFS_OK;
@@ -257,6 +259,8 @@ static VfsStatus dfs_get_block_for_inode(DfsContext *ctx,
         }
         inode->indirect_block = ind_blk;
         *out_inode_dirty = true;
+    } else if (inode->indirect_block < ctx->sb.data_start_block || inode->indirect_block >= ctx->sb.total_blocks) {
+        return VFS_ERR_CORRUPT_FS;
     }
 
     uint32_t *indirect_table = (uint32_t *)kmalloc(DFS_BLOCK_SIZE);
@@ -283,6 +287,9 @@ static VfsStatus dfs_get_block_for_inode(DfsContext *ctx,
             kfree(indirect_table);
             return status;
         }
+    } else if (blk != 0U && (blk < ctx->sb.data_start_block || blk >= ctx->sb.total_blocks)) {
+        kfree(indirect_table);
+        return VFS_ERR_CORRUPT_FS;
     }
 
     kfree(indirect_table);
@@ -451,9 +458,18 @@ static VfsStatus dfs_mount(const BlockDevice *device, bool read_only, void **out
 
     uint32_t expected_checksum = dfs_compute_superblock_checksum(&ctx->sb);
     if (ctx->sb.magic != DFS_MAGIC ||
+        memcmp(ctx->sb.signature, DFS_SIGNATURE, sizeof(DFS_SIGNATURE) - 1U) != 0 ||
         ctx->sb.version != DFS_FORMAT_VERSION ||
         ctx->sb.block_size != DFS_BLOCK_SIZE ||
         ctx->sb.total_blocks > device_blocks ||
+        ctx->sb.bitmap_start_block <= DFS_SUPERBLOCK_BLOCK ||
+        ctx->sb.bitmap_block_count == 0U ||
+        ctx->sb.inode_table_start_block < (ctx->sb.bitmap_start_block + ctx->sb.bitmap_block_count) ||
+        ctx->sb.inode_table_block_count == 0U ||
+        ctx->sb.data_start_block < (ctx->sb.inode_table_start_block + ctx->sb.inode_table_block_count) ||
+        ctx->sb.data_start_block >= ctx->sb.total_blocks ||
+        ctx->sb.inode_count == 0U ||
+        ctx->sb.inode_count > (ctx->sb.inode_table_block_count * (uint32_t)DFS_INODES_PER_BLOCK) ||
         ctx->sb.root_inode != DFS_ROOT_INODE_ID ||
         ctx->sb.checksum != expected_checksum) {
         kfree(ctx->scratch_block);
@@ -887,6 +903,10 @@ static VfsStatus dfs_create_node_op(void *fs_ctx,
                                      (uint8_t)new_inode.type,
                                      leaf_name);
     if (status != VFS_OK) {
+        memzero(&new_inode, sizeof(new_inode));
+        (void)dfs_write_inode(ctx, new_inode_id, &new_inode);
+        ctx->sb.free_inode_count++;
+        (void)dfs_sync_superblock(ctx);
         return status;
     }
 
@@ -1102,7 +1122,11 @@ static VfsStatus dfs_list_dir_op(void *fs_ctx,
         const DfsDirEntry *entries = (const DfsDirEntry *)(const void *)dir_block;
         for (size_t i = 0U; i < DFS_DIR_ENTRIES_PER_BLOCK && slot < total_slots; i++, slot++) {
             if (entries[i].inode_id != 0U) {
-                if (*out_count < max_entries && entries_out != NULL) {
+                if (*out_count >= max_entries) {
+                    kfree(dir_block);
+                    return VFS_OK;
+                }
+                if (entries_out != NULL) {
                     VfsDirEntryInfo *dst = &entries_out[*out_count];
                     dst->inode_id = (uint64_t)entries[i].inode_id;
                     dst->type = convert_inode_type((uint16_t)entries[i].entry_type);

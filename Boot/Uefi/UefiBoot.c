@@ -15,6 +15,11 @@
 #define PTE_PRESENT           (1ULL << 0U)
 #define PTE_WRITABLE          (1ULL << 1U)
 #define PTE_HUGE_2M           (1ULL << 7U)
+#define PTE_NO_EXECUTE        (1ULL << 63U)
+#define PF_X                  0x1U
+#define PF_W                  0x2U
+#define IA32_EFER_MSR         0xC0000080U
+#define IA32_EFER_NXE_BIT     (1ULL << 11U)
 
 #define ELF_MAGIC0            0x7FU
 #define ELF_MAGIC1            'E'
@@ -65,7 +70,36 @@ static uint64_t align_down_u64(uint64_t val, uint64_t align) {
 }
 
 static uint64_t align_up_u64(uint64_t val, uint64_t align) {
-    return (val + align - 1ULL) & ~(align - 1ULL);
+    uint64_t mask = align - 1ULL;
+    if (val > UINT64_MAX - mask) {
+        return UINT64_MAX & ~mask;
+    }
+    return (val + mask) & ~mask;
+}
+
+static bool boot_cpu_enable_nx(void) {
+    uint32_t eax = 0U, ebx = 0U, ecx = 0U, edx = 0U;
+    __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0x80000000U));
+    if (eax < 0x80000001U) {
+        return false;
+    }
+    __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0x80000001U));
+    if ((edx & (1U << 20U)) == 0U) {
+        return false;
+    }
+
+    uint32_t lo = 0U, hi = 0U;
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(IA32_EFER_MSR));
+    uint64_t efer = ((uint64_t)hi << 32U) | (uint64_t)lo;
+    if ((efer & IA32_EFER_NXE_BIT) == 0ULL) {
+        efer |= IA32_EFER_NXE_BIT;
+        __asm__ volatile("wrmsr"
+                         :
+                         : "c"(IA32_EFER_MSR),
+                           "a"((uint32_t)(efer & 0xFFFFFFFFULL)),
+                           "d"((uint32_t)(efer >> 32U)));
+    }
+    return true;
 }
 
 static void boot_memset(void *dst, uint8_t value, size_t count) {
@@ -257,6 +291,7 @@ static int map_4k_page(uint64_t *pml4,
 static int map_2m_range(uint64_t *pml4,
                         uint64_t virt_base,
                         uint64_t total_bytes,
+                        uint64_t leaf_extra_flags,
                         uint64_t *pool_next_phys,
                         uint64_t pool_end_phys) {
     for (uint64_t phys = 0ULL; phys < total_bytes; phys += PAGE_SIZE_2M) {
@@ -282,7 +317,7 @@ static int map_2m_range(uint64_t *pml4,
             pdpt[pdpt_idx] = page | PTE_PRESENT | PTE_WRITABLE;
         }
         uint64_t *pd = (uint64_t *)(uintptr_t)(pdpt[pdpt_idx] & 0x000FFFFFFFFFF000ULL);
-        pd[pd_idx] = (phys & 0x000FFFFFFFE00000ULL) | PTE_PRESENT | PTE_WRITABLE | PTE_HUGE_2M;
+        pd[pd_idx] = (phys & 0x000FFFFFFFE00000ULL) | PTE_PRESENT | PTE_WRITABLE | PTE_HUGE_2M | leaf_extra_flags;
     }
     return 1;
 }
@@ -301,7 +336,11 @@ static int validate_kernel_elf(const uint8_t *buf, uint64_t size, const Elf64Hea
         return 0;
     }
     if (hdr->e_phentsize != sizeof(Elf64ProgramHeader) || hdr->e_phnum == 0U ||
-        hdr->e_phoff + ((uint64_t)hdr->e_phnum * sizeof(Elf64ProgramHeader)) > size) {
+        hdr->e_phoff > size) {
+        return 0;
+    }
+    uint64_t ph_table_bytes = (uint64_t)hdr->e_phnum * (uint64_t)sizeof(Elf64ProgramHeader);
+    if (ph_table_bytes > (size - hdr->e_phoff)) {
         return 0;
     }
     *out_hdr = hdr;
@@ -418,12 +457,35 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *systab) {
         (const Elf64ProgramHeader *)(const void *)((const uint8_t *)(uintptr_t)elf_phys + ehdr->e_phoff);
     uint64_t min_vaddr = UINT64_MAX;
     uint64_t max_vaddr = 0ULL;
+    bool entry_in_exec = false;
     for (uint16_t i = 0U; i < ehdr->e_phnum; i++) {
         if (phdrs[i].p_type != PT_LOAD || phdrs[i].p_memsz == 0ULL) {
             continue;
         }
+        if ((phdrs[i].p_flags & (PF_W | PF_X)) == (PF_W | PF_X)) {
+            boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Kernel Segment Violates W^X");
+            return EFI_INVALID_PARAMETER;
+        }
+        if (phdrs[i].p_filesz > phdrs[i].p_memsz ||
+            phdrs[i].p_offset > elf_size ||
+            phdrs[i].p_filesz > (elf_size - phdrs[i].p_offset)) {
+            boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Invalid Kernel ELF Segment File Bounds");
+            return EFI_INVALID_PARAMETER;
+        }
+        if (phdrs[i].p_vaddr < KERNEL_VIRTUAL_BASE ||
+            phdrs[i].p_memsz > (UINT64_MAX - phdrs[i].p_vaddr) ||
+            (phdrs[i].p_vaddr + phdrs[i].p_memsz) > (UINT64_MAX - PAGE_SIZE_4K)) {
+            boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Kernel Segment Virtual Address Overflow");
+            return EFI_INVALID_PARAMETER;
+        }
+        uint64_t seg_end_raw = phdrs[i].p_vaddr + phdrs[i].p_memsz;
+        if ((phdrs[i].p_flags & PF_X) != 0U &&
+            ehdr->e_entry >= phdrs[i].p_vaddr &&
+            ehdr->e_entry < seg_end_raw) {
+            entry_in_exec = true;
+        }
         uint64_t seg_start = align_down_u64(phdrs[i].p_vaddr, PAGE_SIZE_4K);
-        uint64_t seg_end = align_up_u64(phdrs[i].p_vaddr + phdrs[i].p_memsz, PAGE_SIZE_4K);
+        uint64_t seg_end = align_up_u64(seg_end_raw, PAGE_SIZE_4K);
         if (seg_start < min_vaddr) {
             min_vaddr = seg_start;
         }
@@ -432,8 +494,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *systab) {
         }
     }
 
-    if (min_vaddr < KERNEL_VIRTUAL_BASE || max_vaddr <= min_vaddr) {
-        boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Kernel Segments Outside Higher-Half Range");
+    if (min_vaddr < KERNEL_VIRTUAL_BASE || max_vaddr <= min_vaddr || !entry_in_exec) {
+        boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Kernel Segments Or Entry Point Invalid");
         return EFI_INVALID_PARAMETER;
     }
 
@@ -541,32 +603,53 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *systab) {
             }
         }
     }
-    if (fb_phys_base != 0ULL && (fb_phys_base + fb_size_bytes) > max_phys) {
+    if (fb_phys_base != 0ULL &&
+        fb_size_bytes <= (UINT64_MAX - fb_phys_base) &&
+        (fb_phys_base + fb_size_bytes) > max_phys) {
         max_phys = align_up_u64(fb_phys_base + fb_size_bytes, PAGE_SIZE_2M);
     }
 
-    /* Construct Fresh 4-Level Page Tables: Identity + HHDM + Higher-Half Kernel. */
+    bool nx_supported = boot_cpu_enable_nx();
+    uint64_t nx_bit = nx_supported ? PTE_NO_EXECUTE : 0ULL;
+
+    /* Construct Fresh 4-Level Page Tables: Identity + HHDM (NX) + Per-Segment W^X Kernel. */
     uint64_t pool_next = (uint64_t)pt_pool_phys;
     uint64_t pool_end = (uint64_t)pt_pool_phys + (PT_POOL_PAGES * PAGE_SIZE_4K);
     uint64_t pml4_phys = alloc_pt_page(&pool_next, pool_end);
     uint64_t *pml4 = (uint64_t *)(uintptr_t)pml4_phys;
 
     if (pml4_phys == 0ULL ||
-        !map_2m_range(pml4, 0ULL, max_phys, &pool_next, pool_end) ||
-        !map_2m_range(pml4, DOS_HHDM_OFFSET, max_phys, &pool_next, pool_end)) {
+        !map_2m_range(pml4, 0ULL, max_phys, 0ULL, &pool_next, pool_end) ||
+        !map_2m_range(pml4, DOS_HHDM_OFFSET, max_phys, nx_bit, &pool_next, pool_end)) {
         boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Exhausted Page-Table Allocation Pool");
         return EFI_BUFFER_TOO_SMALL;
     }
 
-    for (uint64_t off = 0ULL; off < kernel_span; off += PAGE_SIZE_4K) {
-        if (!map_4k_page(pml4,
-                         min_vaddr + off,
-                         (uint64_t)kernel_phys + off,
-                         PTE_PRESENT | PTE_WRITABLE,
-                         &pool_next,
-                         pool_end)) {
-            boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Failed To Map Higher-Half Kernel Pages");
-            return EFI_BUFFER_TOO_SMALL;
+    for (uint16_t i = 0U; i < ehdr->e_phnum; i++) {
+        if (phdrs[i].p_type != PT_LOAD || phdrs[i].p_memsz == 0ULL) {
+            continue;
+        }
+        uint64_t seg_start = align_down_u64(phdrs[i].p_vaddr, PAGE_SIZE_4K);
+        uint64_t seg_end = align_up_u64(phdrs[i].p_vaddr + phdrs[i].p_memsz, PAGE_SIZE_4K);
+        uint64_t seg_flags = PTE_PRESENT;
+        if ((phdrs[i].p_flags & PF_W) != 0U) {
+            seg_flags |= PTE_WRITABLE;
+        }
+        if ((phdrs[i].p_flags & PF_X) == 0U) {
+            seg_flags |= nx_bit;
+        }
+
+        for (uint64_t vaddr = seg_start; vaddr < seg_end; vaddr += PAGE_SIZE_4K) {
+            uint64_t off = vaddr - min_vaddr;
+            if (!map_4k_page(pml4,
+                             vaddr,
+                             (uint64_t)kernel_phys + off,
+                             seg_flags,
+                             &pool_next,
+                             pool_end)) {
+                boot_log_line(con, "[DOS BOOTLOADER] RECOVERABLE ERROR: Failed To Map Higher-Half Kernel Pages");
+                return EFI_BUFFER_TOO_SMALL;
+            }
         }
     }
 

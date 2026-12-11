@@ -74,6 +74,8 @@
 
 ## Key Architectural Boundaries
 
-1. **Bootloader Isolation & Self-Hosting:** `Boot/Uefi/UefiBoot.c` And `Boot/Uefi/BootJump.asm` Form A Freestanding PE32+ UEFI Application (`BOOTX64.EFI`) Producing The Versioned `BootInformation` (`DOS Boot Protocol V1`) Structure Validated By `Kernel/Architecture/X86_64/Boot/DosBootAdapter.c`. No Third-Party Bootloader Remains In The Stack.
+1. **Bootloader Isolation & Self-Hosting:** `Boot/Uefi/UefiBoot.c` And `Boot/Uefi/BootJump.asm` Form A Freestanding PE32+ UEFI Application (`BOOTX64.EFI`) Enforcing Per-Segment `W^X` (`NX` On Data/Stacks, `RO` On `.rodata`/`.text`) And Producing The Versioned `BootInformation` (`DOS Boot Protocol V1`) Structure Validated By `Kernel/Architecture/X86_64/Boot/DosBootAdapter.c`. No Third-Party Bootloader Remains In The Stack.
 2. **Architecture Isolation:** Low-Level `x86_64` Assembly (`Entry.asm`) And Port I/O Primitives (`PortIO.h`) Live Under `Kernel/Architecture/X86_64/`.
 3. **Freestanding Contract:** Kernel Code Uses `-ffreestanding -fno-stack-protector -mno-red-zone -mcmodel=kernel` And Implements Its Own `memcpy`, `memset`, `memmove`, And `memcmp` In `Kernel/Core/FreestandingRuntime.c`.
+4. **Concurrency & Protection Boundaries:** Core Shared Subsystems (`PhysicalMemoryManager.c`, `VirtualMemoryManager.c`, `KernelHeap.c`, `Vfs.c`, `Scheduler.c`, `AhciStorage.c`, `E1000Net.c`, `Udp.c`) Synchronize Via `Spinlock.h`; `Scheduler.c` Preempts Kernel Threads Via `PIT` `IRQ0` (`scheduler_on_timer_tick()`) While Preserving Foreground Ring-3 `CR3` Stability.
+5. **Modular Userland & Shared Typography:** `Userland/Desktop/` Splits Into `Desktop.c`, `WindowManager.c`, `TerminalApp.c`, `FileExplorerApp.c`, `SysMonitorApp.c`, And `LoginScreen.c`, Sharing One Canonical `8x8` Bitmap Font Header (`Kernel/Include/DosSharedFont8x8.h`).

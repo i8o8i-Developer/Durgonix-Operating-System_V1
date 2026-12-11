@@ -23,6 +23,9 @@ void dos_boot_adapter_start(const BootInformation *handoff) {
     if (handoff->struct_size != (uint32_t)sizeof(BootInformation)) {
         KERNEL_PANIC("DOS BootInformation Structure Size Mismatch");
     }
+    if (handoff->memory_region_count > MAX_BOOT_MEMORY_REGIONS) {
+        KERNEL_PANIC("BootInformation Memory Region Count Exceeds Limit");
+    }
 
     memcpy(&g_kernel_boot_info, handoff, sizeof(BootInformation));
 

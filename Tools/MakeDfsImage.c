@@ -62,6 +62,12 @@ static uint32_t alloc_inode(HostDfsImage *img) {
 }
 
 static void add_dir_entry(HostDfsImage *img, uint32_t dir_inode_id, uint32_t child_id, uint8_t child_type, const char *name) {
+    size_t name_len = strlen(name);
+    if (name_len == 0U || name_len > DFS_MAX_NAME_LEN) {
+        fprintf(stderr, "[DOS TOOL] Invalid Filename Length (%zu > %u): %s\n", name_len, DFS_MAX_NAME_LEN, name);
+        exit(1);
+    }
+
     DfsInode *dir = get_inode_ptr(img, dir_inode_id);
     if (dir->direct_blocks[0] == 0U) {
         dir->direct_blocks[0] = alloc_data_block(img);
@@ -73,8 +79,8 @@ static void add_dir_entry(HostDfsImage *img, uint32_t dir_inode_id, uint32_t chi
             memset(&entries[i], 0, sizeof(DfsDirEntry));
             entries[i].inode_id = child_id;
             entries[i].entry_type = child_type;
-            entries[i].name_length = (uint8_t)strlen(name);
-            memcpy(entries[i].name, name, entries[i].name_length);
+            entries[i].name_length = (uint8_t)name_len;
+            memcpy(entries[i].name, name, name_len);
             return;
         }
     }

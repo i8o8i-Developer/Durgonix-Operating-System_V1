@@ -4,7 +4,10 @@
 #include "Pci.h"
 #include "PhysicalMemoryManager.h"
 #include "Serial.h"
+#include "Spinlock.h"
 #include "VirtualMemoryManager.h"
+
+static Spinlock g_ahci_lock = SPINLOCK_INIT;
 
 #include <stddef.h>
 #include <stdint.h>
@@ -247,6 +250,7 @@ static DriverStatus ahci_block_read(const BlockDevice *device,
     uint32_t remaining = sector_count;
     uint64_t current_lba = lba;
 
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_ahci_lock);
     while (remaining > 0U) {
         uint32_t chunk = (remaining > (uint32_t)AHCI_DMA_SECTORS_MAX)
             ? (uint32_t)AHCI_DMA_SECTORS_MAX
@@ -260,6 +264,7 @@ static DriverStatus ahci_block_read(const BlockDevice *device,
                                                      false,
                                                      bytes);
         if (status != DRIVER_STATUS_OK) {
+            spinlock_release_irqrestore(&g_ahci_lock, saved_rflags);
             return status;
         }
 
@@ -268,6 +273,7 @@ static DriverStatus ahci_block_read(const BlockDevice *device,
         current_lba += chunk;
         remaining -= chunk;
     }
+    spinlock_release_irqrestore(&g_ahci_lock, saved_rflags);
 
     return DRIVER_STATUS_OK;
 }
@@ -281,6 +287,7 @@ static DriverStatus ahci_block_write(const BlockDevice *device,
     uint32_t remaining = sector_count;
     uint64_t current_lba = lba;
 
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_ahci_lock);
     while (remaining > 0U) {
         uint32_t chunk = (remaining > (uint32_t)AHCI_DMA_SECTORS_MAX)
             ? (uint32_t)AHCI_DMA_SECTORS_MAX
@@ -296,6 +303,7 @@ static DriverStatus ahci_block_write(const BlockDevice *device,
                                                      true,
                                                      bytes);
         if (status != DRIVER_STATUS_OK) {
+            spinlock_release_irqrestore(&g_ahci_lock, saved_rflags);
             return status;
         }
 
@@ -303,6 +311,7 @@ static DriverStatus ahci_block_write(const BlockDevice *device,
         current_lba += chunk;
         remaining -= chunk;
     }
+    spinlock_release_irqrestore(&g_ahci_lock, saved_rflags);
 
     return DRIVER_STATUS_OK;
 }
@@ -349,6 +358,10 @@ DriverStatus ahci_driver_init(void) {
     AddressSpace *kernel_space = (AddressSpace *)(uintptr_t)vmm_get_kernel_address_space();
     uint64_t abar_page_base = abar_phys & ~(PAGE_SIZE - 1ULL);
     uint64_t abar_page_offset = abar_phys & (PAGE_SIZE - 1ULL);
+    if (abar_page_offset + sizeof(HbaMemory) > (AHCI_MMIO_PAGE_COUNT * PAGE_SIZE)) {
+        driver_registry_record("AHCI SATA", "Block", DRIVER_STATUS_INIT_FAILED, "AHCI MMIO Span Exceeds Map");
+        return DRIVER_STATUS_INIT_FAILED;
+    }
 
     for (uint64_t p = 0ULL; p < AHCI_MMIO_PAGE_COUNT; p++) {
         uint64_t vaddr = AHCI_MMIO_VIRTUAL_BASE + (p * PAGE_SIZE);
@@ -358,6 +371,9 @@ DriverStatus ahci_driver_init(void) {
                               vaddr,
                               abar_page_base + (p * PAGE_SIZE),
                               VMM_FLAG_WRITABLE | VMM_FLAG_NO_EXECUTE | VMM_FLAG_NO_CACHE)) {
+                for (uint64_t rollback = 0ULL; rollback < p; rollback++) {
+                    (void)vmm_unmap_page(kernel_space, AHCI_MMIO_VIRTUAL_BASE + (rollback * PAGE_SIZE), NULL);
+                }
                 driver_registry_record("AHCI SATA", "Block", DRIVER_STATUS_INIT_FAILED, "MMIO Mapping Failed");
                 return DRIVER_STATUS_INIT_FAILED;
             }
@@ -477,6 +493,10 @@ DriverStatus ahci_driver_init(void) {
     disk.write_sectors = ahci_block_write;
 
     if (!block_device_register(&disk)) {
+        (void)stop_port_command_engine(target_port);
+        (void)pmm_free_frame(clb_fb_phys);
+        (void)pmm_free_frame(cmd_table_phys);
+        (void)pmm_free_frame(dma_bounce_phys);
         driver_registry_record("AHCI SATA", "Block", DRIVER_STATUS_INIT_FAILED, "Block Registry Full Or Invalid Disk");
         return DRIVER_STATUS_INIT_FAILED;
     }

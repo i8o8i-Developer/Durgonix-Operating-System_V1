@@ -167,6 +167,14 @@ wait_for_pattern "\[DOS DESKTOP\] Login Screen Ready" 180
 printf 'dos\n' >&3
 wait_for_pattern "\[DOS DESKTOP\] Rendered Desktop, Dock, Terminal, And Cursor \(PixelVerify=PASS\)" 100
 
+if [ "${MODE}" = "security" ]; then
+    send_command "tty-shell" "\[DOS SHELL\] Type 'help' For Commands\."
+    send_command "run /System/SecurityTest.elf" "\[USER SECURITY TEST\] PASS:"
+    send_command "exit" "\[DOS\] Idle Halt Loop Entered"
+    echo "[DOS TEST] PASS: Ring 3 Security Boundary & Recursion Tests Verified."
+    exit 0
+fi
+
 if [ "${MODE}" = "reboot" ]; then
     printf 'reboot\n' >&3
     wait_for_pattern "\[DOS POWER\] Reboot Requested Via System Call" 100

@@ -1,0 +1,156 @@
+#ifndef DOS_USER_DESKTOP_INTERNAL_H
+#define DOS_USER_DESKTOP_INTERNAL_H
+
+#include "DosFont8x8.h"
+#include "DosGfx.h"
+#include "DosUserRuntime.h"
+
+#define WM_WINDOW_COUNT     4U
+#define WM_TITLEBAR_HEIGHT  28
+#define TOP_BAR_HEIGHT      34
+#define DOCK_BAR_HEIGHT     48
+#define DOCK_ITEM_COUNT     4U
+#define DESKTOP_ICON_COUNT  4U
+
+#define TERM_ROWS           36U
+#define TERM_COLS           58U
+#define TERM_INPUT_MAX      110U
+#define TERM_CWD_MAX        128U
+#define CURSOR_W            12
+#define CURSOR_H            16
+
+#define SYSMON_HISTORY_LEN  32U
+#define EXP_MAX_ENTRIES     24U
+#define EXP_HIST_MAX        8U
+#define EXP_PREVIEW_MAX     220U
+
+#define ANIM_STAGE_W        420
+#define ANIM_STAGE_H        260
+
+typedef struct WmWindow {
+    uint32_t id;
+    const char *title;
+    bool open;
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+} WmWindow;
+
+typedef struct DockButton {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    const char *label;
+} DockButton;
+
+typedef struct DesktopIcon {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    uint32_t target_win;
+    const char *label;
+} DesktopIcon;
+
+typedef struct DesktopState {
+    DosGfxSurface gfx;
+    WmWindow windows[WM_WINDOW_COUNT];
+    uint32_t z_order[WM_WINDOW_COUNT];
+    uint32_t active_window;
+    DockButton dock[DOCK_ITEM_COUNT];
+    DesktopIcon icons[DESKTOP_ICON_COUNT];
+    int32_t selected_icon;
+
+    /* Interactive Mouse Cursor With Patch Restoration For Flicker-Free Movement. */
+    int32_t cursor_x;
+    int32_t cursor_y;
+    bool cursor_saved;
+    uint32_t cursor_patch[CURSOR_W * CURSOR_H];
+    int32_t dragging_window;
+    int32_t drag_off_x;
+    int32_t drag_off_y;
+
+    /* Built-In Graphical Terminal State. */
+    char term_cwd[TERM_CWD_MAX];
+    char term_lines[TERM_ROWS][TERM_COLS + 1U];
+    uint32_t term_count;
+    char term_input[TERM_INPUT_MAX];
+    size_t term_input_len;
+
+    /* Live Hardware Telemetry & History For System Monitor. */
+    uint8_t heap_hist[SYSMON_HISTORY_LEN];
+    uint8_t ram_hist[SYSMON_HISTORY_LEN];
+    uint32_t hist_count;
+    uint64_t last_sample_ms;
+    DosMemInfo last_mem;
+    DosNetInfo last_net;
+
+    /* Real File Explorer State. */
+    char exp_dir[TERM_CWD_MAX];
+    char exp_hist[EXP_HIST_MAX][TERM_CWD_MAX];
+    uint32_t exp_hist_count;
+    DosDirEntry exp_entries[EXP_MAX_ENTRIES];
+    int64_t exp_count;
+    int32_t exp_selected;
+    int32_t exp_last_clicked;
+    uint64_t exp_last_click_ms;
+    char exp_preview[EXP_PREVIEW_MAX];
+    char exp_status[72];
+
+    /* Network Center Diagnostic Status. */
+    char net_status_line[72];
+
+    /* Session Authentication State. */
+    char logged_in_user[24];
+
+    uint32_t routed_events;
+    uint32_t terminal_commands;
+} DesktopState;
+
+/* Shared Utility Helpers (WindowManager.c). */
+void desktop_u64_to_dec(uint64_t val, char *buf, size_t cap);
+void desktop_u64_to_dec2(uint64_t val, char *buf, size_t cap);
+void desktop_u8_to_hex2(uint8_t val, char *buf, size_t cap);
+void desktop_i64_to_dec(int64_t val, char *buf, size_t cap);
+void desktop_str_append(char *dst, size_t cap, const char *src);
+bool desktop_str_ends_with(const char *str, const char *suffix);
+void desktop_format_size_short(uint32_t bytes, char *buf, size_t cap);
+void desktop_ipv4_to_str(uint32_t ip, char *buf, size_t cap);
+void desktop_mac_to_str(const uint8_t mac[6], char *buf, size_t cap);
+bool desktop_point_in_rect(int32_t px, int32_t py, int32_t rx, int32_t ry, int32_t rw, int32_t rh);
+void desktop_resolve_vfs_path(const char *cwd, const char *input, char *out, size_t cap);
+
+/* Window Manager & Icons (WindowManager.c). */
+void wm_cursor_restore(DesktopState *st);
+void wm_cursor_draw(DesktopState *st);
+void wm_draw_folder_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale);
+void wm_draw_elf_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale);
+void wm_draw_doc_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale);
+void wm_render_desktop_full(DesktopState *st);
+void wm_bring_to_front(DesktopState *st, uint32_t win_idx);
+bool wm_verify_rendered_pixels(const DesktopState *st);
+
+/* Terminal Application (TerminalApp.c). */
+void term_push_line(DesktopState *st, const char *text);
+void term_push_multiline(DesktopState *st, const char *text);
+void term_exec_command(DesktopState *st, bool *out_logout, bool *out_internal_shell_exit);
+void draw_terminal_interior(DesktopState *st);
+
+/* File Explorer Application (FileExplorerApp.c). */
+void explorer_refresh_selection_preview(DesktopState *st);
+void explorer_navigate(DesktopState *st, const char *path, bool record_hist);
+void explorer_open_selected(DesktopState *st);
+void draw_files_interior(DesktopState *st);
+
+/* System Monitor & Network Center Applications (SysMonitorApp.c). */
+void sysmon_sample(DesktopState *st, bool force);
+void draw_sysmon_interior(DesktopState *st);
+void draw_network_interior(DesktopState *st);
+
+/* Boot Animation & Login Screen (LoginScreen.c). */
+void play_boot_animation(DesktopState *st);
+void play_login_screen(DesktopState *st);
+
+#endif

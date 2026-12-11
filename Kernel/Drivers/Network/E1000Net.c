@@ -4,6 +4,7 @@
 #include "Pci.h"
 #include "PhysicalMemoryManager.h"
 #include "Serial.h"
+#include "Spinlock.h"
 #include "Timer.h"
 #include "VirtualMemoryManager.h"
 
@@ -71,6 +72,7 @@
 #define E1000_TXD_CMD_RS        (1U << 3U)
 #define E1000_TXD_STAT_DD       (1U << 0U)
 #define E1000_RXD_STAT_DD       (1U << 0U)
+#define E1000_RXD_STAT_EOP      (1U << 1U)
 
 #define E1000_RX_DESC_COUNT     16U
 #define E1000_TX_DESC_COUNT     8U
@@ -105,6 +107,31 @@ static uint32_t g_rx_cur = 0U;
 static uint32_t g_tx_cur = 0U;
 static NetDevice g_e1000_dev;
 static bool g_is_e1000e = false;
+static Spinlock g_e1000_lock = SPINLOCK_INIT;
+
+static void e1000_free_rings(uint64_t rx_ring_phys,
+                             const uint64_t *rx_buf_pages,
+                             uint32_t rx_buf_count,
+                             uint64_t tx_ring_phys,
+                             const uint64_t *tx_buf_pages,
+                             uint32_t tx_buf_count) {
+    if (rx_ring_phys != 0ULL) {
+        (void)pmm_free_frame(rx_ring_phys);
+    }
+    for (uint32_t i = 0U; i < rx_buf_count; i++) {
+        if (rx_buf_pages[i] != 0ULL) {
+            (void)pmm_free_frame(rx_buf_pages[i]);
+        }
+    }
+    if (tx_ring_phys != 0ULL) {
+        (void)pmm_free_frame(tx_ring_phys);
+    }
+    for (uint32_t i = 0U; i < tx_buf_count; i++) {
+        if (tx_buf_pages[i] != 0ULL) {
+            (void)pmm_free_frame(tx_buf_pages[i]);
+        }
+    }
+}
 
 static inline uint32_t mmio_read32(uint32_t reg) {
     return *(volatile uint32_t *)(void *)(g_mmio_base + reg);
@@ -180,11 +207,12 @@ static void e1000_refresh_link(void) {
 
 static DriverStatus e1000_transmit(NetDevice *dev, const uint8_t *frame, size_t length) {
     (void)dev;
-    e1000_refresh_link();
     if (frame == NULL || length == 0U || length > NET_MAX_FRAME_SIZE) {
         return DRIVER_STATUS_INVALID_ARG;
     }
 
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_e1000_lock);
+    e1000_refresh_link();
     uint32_t idx = g_tx_cur;
     volatile E1000TxDesc *desc = &g_tx_descs[idx];
 
@@ -193,6 +221,7 @@ static DriverStatus e1000_transmit(NetDevice *dev, const uint8_t *frame, size_t 
             break;
         }
         if (spin + 1U == E1000_SPIN_LIMIT) {
+            spinlock_release_irqrestore(&g_e1000_lock, saved_rflags);
             return DRIVER_STATUS_TIMEOUT;
         }
     }
@@ -215,23 +244,28 @@ static DriverStatus e1000_transmit(NetDevice *dev, const uint8_t *frame, size_t 
 
     for (uint32_t spin = 0U; spin < E1000_SPIN_LIMIT; spin++) {
         if ((desc->status & E1000_TXD_STAT_DD) != 0U) {
+            spinlock_release_irqrestore(&g_e1000_lock, saved_rflags);
             return DRIVER_STATUS_OK;
         }
     }
 
+    spinlock_release_irqrestore(&g_e1000_lock, saved_rflags);
     return DRIVER_STATUS_TIMEOUT;
 }
 
 static bool e1000_poll_receive(NetDevice *dev, uint8_t *out_frame, size_t max_len, size_t *out_len) {
-    (void)dev;
+    uint64_t saved_rflags = spinlock_acquire_irqsave(&g_e1000_lock);
     e1000_refresh_link();
     volatile E1000RxDesc *desc = &g_rx_descs[g_rx_cur];
     if ((desc->status & E1000_RXD_STAT_DD) == 0U) {
+        spinlock_release_irqrestore(&g_e1000_lock, saved_rflags);
         return false;
     }
 
     uint16_t pkt_len = desc->length;
-    bool valid = (pkt_len > 0U && (size_t)pkt_len <= max_len);
+    bool valid = (desc->errors == 0U) &&
+                 ((desc->status & E1000_RXD_STAT_EOP) != 0U) &&
+                 (pkt_len > 0U && (size_t)pkt_len <= max_len);
     if (valid) {
         memcpy(out_frame, g_rx_virt[g_rx_cur], pkt_len);
         *out_len = pkt_len;
@@ -240,9 +274,11 @@ static bool e1000_poll_receive(NetDevice *dev, uint8_t *out_frame, size_t max_le
     }
 
     desc->status = 0U;
+    desc->errors = 0U;
     uint32_t old_cur = g_rx_cur;
     g_rx_cur = (g_rx_cur + 1U) % E1000_RX_DESC_COUNT;
     mmio_write32(E1000_REG_RDT, old_cur);
+    spinlock_release_irqrestore(&g_e1000_lock, saved_rflags);
     return valid;
 }
 
@@ -322,9 +358,17 @@ DriverStatus e1000_driver_init(void) {
     }
 
     uint64_t hhdm = vmm_get_hhdm_offset();
+    uint64_t rx_buf_pages[E1000_RX_DESC_COUNT / 2U];
+    uint64_t tx_buf_pages[E1000_TX_DESC_COUNT / 2U];
+    uint32_t rx_buf_count = 0U;
+    uint32_t tx_buf_count = 0U;
+    uint64_t rx_ring_phys = 0ULL;
+    uint64_t tx_ring_phys = 0ULL;
+    memzero(rx_buf_pages, sizeof(rx_buf_pages));
+    memzero(tx_buf_pages, sizeof(tx_buf_pages));
 
     /* Allocate RX Descriptor Ring (16 Entries) And Packet Buffers. */
-    uint64_t rx_ring_phys = pmm_allocate_frame();
+    rx_ring_phys = pmm_allocate_frame();
     if (rx_ring_phys == 0ULL) {
         driver_registry_record("Intel E1000/E1000E NIC", "Network", DRIVER_STATUS_INIT_FAILED, "RX Ring Alloc Failed");
         return DRIVER_STATUS_INIT_FAILED;
@@ -335,9 +379,11 @@ DriverStatus e1000_driver_init(void) {
     for (uint32_t i = 0U; i < E1000_RX_DESC_COUNT; i += 2U) {
         uint64_t buf_phys = pmm_allocate_frame();
         if (buf_phys == 0ULL) {
+            e1000_free_rings(rx_ring_phys, rx_buf_pages, rx_buf_count, tx_ring_phys, tx_buf_pages, tx_buf_count);
             driver_registry_record("Intel E1000/E1000E NIC", "Network", DRIVER_STATUS_INIT_FAILED, "RX Buf Alloc Failed");
             return DRIVER_STATUS_INIT_FAILED;
         }
+        rx_buf_pages[rx_buf_count++] = buf_phys;
         memzero((void *)(uintptr_t)(hhdm + buf_phys), PAGE_SIZE);
         for (uint32_t half = 0U; half < 2U; half++) {
             uint32_t idx = i + half;
@@ -349,8 +395,9 @@ DriverStatus e1000_driver_init(void) {
     }
 
     /* Allocate TX Descriptor Ring (8 Entries) And Packet Buffers. */
-    uint64_t tx_ring_phys = pmm_allocate_frame();
+    tx_ring_phys = pmm_allocate_frame();
     if (tx_ring_phys == 0ULL) {
+        e1000_free_rings(rx_ring_phys, rx_buf_pages, rx_buf_count, tx_ring_phys, tx_buf_pages, tx_buf_count);
         driver_registry_record("Intel E1000/E1000E NIC", "Network", DRIVER_STATUS_INIT_FAILED, "TX Ring Alloc Failed");
         return DRIVER_STATUS_INIT_FAILED;
     }
@@ -360,9 +407,11 @@ DriverStatus e1000_driver_init(void) {
     for (uint32_t i = 0U; i < E1000_TX_DESC_COUNT; i += 2U) {
         uint64_t buf_phys = pmm_allocate_frame();
         if (buf_phys == 0ULL) {
+            e1000_free_rings(rx_ring_phys, rx_buf_pages, rx_buf_count, tx_ring_phys, tx_buf_pages, tx_buf_count);
             driver_registry_record("Intel E1000/E1000E NIC", "Network", DRIVER_STATUS_INIT_FAILED, "TX Buf Alloc Failed");
             return DRIVER_STATUS_INIT_FAILED;
         }
+        tx_buf_pages[tx_buf_count++] = buf_phys;
         memzero((void *)(uintptr_t)(hhdm + buf_phys), PAGE_SIZE);
         for (uint32_t half = 0U; half < 2U; half++) {
             uint32_t idx = i + half;
@@ -416,6 +465,9 @@ DriverStatus e1000_driver_init(void) {
     g_e1000_dev.poll_receive = e1000_poll_receive;
 
     if (!net_device_register(&g_e1000_dev)) {
+        mmio_write32(E1000_REG_RCTL, 0U);
+        mmio_write32(E1000_REG_TCTL, 0U);
+        e1000_free_rings(rx_ring_phys, rx_buf_pages, rx_buf_count, tx_ring_phys, tx_buf_pages, tx_buf_count);
         driver_registry_record("Intel E1000/E1000E NIC", "Network", DRIVER_STATUS_INIT_FAILED, "Registry Full");
         return DRIVER_STATUS_INIT_FAILED;
     }

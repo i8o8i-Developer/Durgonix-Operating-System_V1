@@ -14,6 +14,7 @@
 #define USER_STACK_PAGE_COUNT 4U
 #define USER_KERNEL_STACK_SZ  16384U
 #define MAX_ELF_FILE_BYTES    (512U * 1024U)
+#define MAX_USER_EXEC_DEPTH   6U
 
 extern int64_t user_mode_enter(uint64_t entry_rip, uint64_t user_rsp, uint64_t *out_kernel_rsp);
 __attribute__((noreturn))
@@ -21,6 +22,7 @@ extern void user_return_to_kernel(uint64_t saved_kernel_rsp, int64_t exit_status
 extern uint64_t g_syscall_kernel_rsp;
 
 static ActiveUserProcess *g_active_process = NULL;
+static uint32_t g_user_exec_depth = 0U;
 
 const ActiveUserProcess *user_process_get_active(void) {
     return g_active_process;
@@ -63,7 +65,7 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
     UserProcessResult result;
     memzero(&result, sizeof(result));
 
-    if (elf_path == NULL) {
+    if (elf_path == NULL || g_user_exec_depth >= MAX_USER_EXEC_DEPTH) {
         return result;
     }
 
@@ -156,6 +158,7 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
     gdt_set_kernel_stack(kstack_top);
     g_syscall_kernel_rsp = kstack_top;
     g_active_process = &proc;
+    g_user_exec_depth++;
 
     serial_write_string("[DOS USER] Launching ELF64 Process PID=");
     serial_write_dec_u64(process_id);
@@ -167,6 +170,7 @@ UserProcessResult user_process_run_from_vfs(const char *elf_path, uint64_t proce
 
     (void)vmm_switch_address_space(&proc.address_space);
     int64_t exit_code = user_mode_enter(load_result.entry_point, USER_STACK_TOP_ADDR, &proc.kernel_return_rsp);
+    g_user_exec_depth--;
 
     /* Ensure Kernel Address Space Is Active Before Releasing Child Address Space And Stacks. */
     (void)vmm_switch_address_space(vmm_get_kernel_address_space());
