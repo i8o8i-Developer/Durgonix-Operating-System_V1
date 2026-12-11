@@ -201,17 +201,23 @@ int64_t user_main(void) {
         }
 
         bool want_logout = false;
+        DosInputEvent pending_ev;
+        bool has_pending = false;
+        user_memzero(&pending_ev, sizeof(pending_ev));
         while (!internal_shell_exit && !want_logout) {
             DosInputEvent ev;
-            user_memzero(&ev, sizeof(ev));
-            if (dos_input_poll(&ev, 50ULL) <= 0LL) {
+            if (!wm_poll_coalesced_event(st, &ev, 50ULL, &pending_ev, &has_pending)) {
                 uint32_t prev_cnt = st->hist_count;
                 uint64_t prev_ts = st->last_sample_ms;
+                uint64_t prev_rtc_ms = st->cached_rtc_ms;
                 sysmon_sample(st, false);
+                wm_refresh_rtc_cache(st, false);
                 if ((st->last_sample_ms != prev_ts || st->hist_count != prev_cnt) && st->windows[1].open) {
-                    wm_cursor_restore(st);
-                    draw_sysmon_interior(st);
-                    wm_cursor_draw(st);
+                    const WmWindow *sw = &st->windows[1];
+                    wm_render_desktop_dirty(st, sw->x, sw->y, sw->w + 4, sw->h + 4);
+                }
+                if (st->cached_rtc_ms != prev_rtc_ms) {
+                    wm_render_desktop_dirty(st, fb_w - 372, 8, 108, 22);
                 }
                 continue;
             }
@@ -221,19 +227,59 @@ int64_t user_main(void) {
             if (ev.type == DOS_INPUT_MOUSE_MOVE) {
                 if (st->dragging_window >= 0 && st->dragging_window < (int32_t)WM_WINDOW_COUNT) {
                     WmWindow *dw = &st->windows[st->dragging_window];
+                    int32_t old_wx = dw->x;
+                    int32_t old_wy = dw->y;
+                    int32_t old_cx = st->cursor_x;
+                    int32_t old_cy = st->cursor_y;
+
                     dw->x = ev.x - st->drag_off_x;
                     dw->y = ev.y - st->drag_off_y;
+                    if (dw->x < -(dw->w - 80)) {
+                        dw->x = -(dw->w - 80);
+                    }
+                    if (dw->x > (fb_w - 80)) {
+                        dw->x = fb_w - 80;
+                    }
                     if (dw->y < TOP_BAR_HEIGHT + 4) {
                         dw->y = TOP_BAR_HEIGHT + 4;
                     }
+                    if (dw->y > (fb_h - 60)) {
+                        dw->y = fb_h - 60;
+                    }
                     st->cursor_x = ev.x;
                     st->cursor_y = ev.y;
-                    wm_render_desktop_full(st);
+
+                    int32_t ux0 = (old_wx < dw->x) ? old_wx : dw->x;
+                    int32_t uy0 = (old_wy < dw->y) ? old_wy : dw->y;
+                    int32_t ux1 = ((old_wx + dw->w + 4) > (dw->x + dw->w + 4)) ? (old_wx + dw->w + 4) : (dw->x + dw->w + 4);
+                    int32_t uy1 = ((old_wy + dw->h + 4) > (dw->y + dw->h + 4)) ? (old_wy + dw->h + 4) : (dw->y + dw->h + 4);
+                    if (old_cx < ux0) {
+                        ux0 = old_cx;
+                    }
+                    if (old_cy < uy0) {
+                        uy0 = old_cy;
+                    }
+                    if ((old_cx + CURSOR_W) > ux1) {
+                        ux1 = old_cx + CURSOR_W;
+                    }
+                    if ((old_cy + CURSOR_H) > uy1) {
+                        uy1 = old_cy + CURSOR_H;
+                    }
+                    if (st->cursor_x < ux0) {
+                        ux0 = st->cursor_x;
+                    }
+                    if (st->cursor_y < uy0) {
+                        uy0 = st->cursor_y;
+                    }
+                    if ((st->cursor_x + CURSOR_W) > ux1) {
+                        ux1 = st->cursor_x + CURSOR_W;
+                    }
+                    if ((st->cursor_y + CURSOR_H) > uy1) {
+                        uy1 = st->cursor_y + CURSOR_H;
+                    }
+                    wm_render_desktop_dirty(st, ux0, uy0, ux1 - ux0, uy1 - uy0);
                 } else {
-                    wm_cursor_restore(st);
-                    st->cursor_x = ev.x;
-                    st->cursor_y = ev.y;
-                    wm_cursor_draw(st);
+                    wm_move_cursor(st, ev.x, ev.y);
                 }
                 continue;
             }
@@ -307,30 +353,25 @@ int64_t user_main(void) {
                 }
 
                 if (st->windows[0].open && st->active_window == 0U) {
+                    const WmWindow *tw = &st->windows[0];
                     if (key == '\n') {
                         term_exec_command(st, &want_logout, &internal_shell_exit);
                         if (!internal_shell_exit && !want_logout) {
                             if (!st->windows[0].open) {
                                 wm_render_desktop_full(st);
                             } else {
-                                wm_cursor_restore(st);
-                                draw_terminal_interior(st);
-                                wm_cursor_draw(st);
+                                wm_render_desktop_dirty(st, tw->x, tw->y, tw->w + 4, tw->h + 4);
                             }
                         }
                     } else if (key == '\b' || ev.ascii == 0x7FU) {
                         if (st->term_input_len > 0U) {
                             st->term_input[--st->term_input_len] = '\0';
-                            wm_cursor_restore(st);
-                            draw_terminal_interior(st);
-                            wm_cursor_draw(st);
+                            wm_render_desktop_dirty(st, tw->x, tw->y, tw->w + 4, tw->h + 4);
                         }
                     } else if (ev.ascii >= 0x20U && ev.ascii <= 0x7EU && (st->term_input_len + 1U) < TERM_INPUT_MAX) {
                         st->term_input[st->term_input_len++] = key;
                         st->term_input[st->term_input_len] = '\0';
-                        wm_cursor_restore(st);
-                        draw_terminal_interior(st);
-                        wm_cursor_draw(st);
+                        wm_render_desktop_dirty(st, tw->x, tw->y, tw->w + 4, tw->h + 4);
                     }
                 }
             }

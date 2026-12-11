@@ -24,8 +24,8 @@
 #define EXP_HIST_MAX        8U
 #define EXP_PREVIEW_MAX     220U
 
-#define ANIM_STAGE_W        420
-#define ANIM_STAGE_H        260
+#define ANIM_STAGE_W        460
+#define ANIM_STAGE_H        280
 
 typedef struct WmWindow {
     uint32_t id;
@@ -102,8 +102,10 @@ typedef struct DesktopState {
     /* Network Center Diagnostic Status. */
     char net_status_line[72];
 
-    /* Session Authentication State. */
+    /* Session Authentication & Cached Clock State. */
     char logged_in_user[24];
+    char cached_rtc[24];
+    uint64_t cached_rtc_ms;
 
     uint32_t routed_events;
     uint32_t terminal_commands;
@@ -125,12 +127,20 @@ void desktop_resolve_vfs_path(const char *cwd, const char *input, char *out, siz
 /* Window Manager & Icons (WindowManager.c). */
 void wm_cursor_restore(DesktopState *st);
 void wm_cursor_draw(DesktopState *st);
+void wm_move_cursor(DesktopState *st, int32_t new_x, int32_t new_y);
 void wm_draw_folder_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale);
 void wm_draw_elf_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale);
 void wm_draw_doc_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale);
+void wm_refresh_rtc_cache(DesktopState *st, bool force);
+void wm_render_desktop_dirty(DesktopState *st, int32_t rx, int32_t ry, int32_t rw, int32_t rh);
 void wm_render_desktop_full(DesktopState *st);
 void wm_bring_to_front(DesktopState *st, uint32_t win_idx);
 bool wm_verify_rendered_pixels(const DesktopState *st);
+bool wm_poll_coalesced_event(DesktopState *st,
+                             DosInputEvent *out_ev,
+                             uint64_t timeout_ms,
+                             DosInputEvent *pending_ev,
+                             bool *has_pending);
 
 /* Terminal Application (TerminalApp.c). */
 void term_push_line(DesktopState *st, const char *text);

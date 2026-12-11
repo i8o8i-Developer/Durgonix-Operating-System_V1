@@ -216,6 +216,106 @@ void wm_cursor_draw(DesktopState *st) {
     st->cursor_saved = true;
 }
 
+void wm_move_cursor(DesktopState *st, int32_t new_x, int32_t new_y) {
+    if (st == NULL) {
+        return;
+    }
+    int32_t old_x = st->cursor_x;
+    int32_t old_y = st->cursor_y;
+    bool had_saved = st->cursor_saved;
+
+    wm_cursor_restore(st);
+    st->cursor_x = new_x;
+    st->cursor_y = new_y;
+    wm_cursor_draw(st);
+
+    if (!had_saved) {
+        gfx_present_rect(&st->gfx, st->cursor_x, st->cursor_y, CURSOR_W, CURSOR_H);
+        return;
+    }
+
+    int32_t ux0 = (old_x < st->cursor_x) ? old_x : st->cursor_x;
+    int32_t uy0 = (old_y < st->cursor_y) ? old_y : st->cursor_y;
+    int32_t ux1 = ((old_x + CURSOR_W) > (st->cursor_x + CURSOR_W)) ? (old_x + CURSOR_W) : (st->cursor_x + CURSOR_W);
+    int32_t uy1 = ((old_y + CURSOR_H) > (st->cursor_y + CURSOR_H)) ? (old_y + CURSOR_H) : (st->cursor_y + CURSOR_H);
+    if ((ux1 - ux0) <= (CURSOR_W * 4) && (uy1 - uy0) <= (CURSOR_H * 4)) {
+        gfx_present_rect(&st->gfx, ux0, uy0, ux1 - ux0, uy1 - uy0);
+    } else {
+        gfx_present_rect(&st->gfx, old_x, old_y, CURSOR_W, CURSOR_H);
+        gfx_present_rect(&st->gfx, st->cursor_x, st->cursor_y, CURSOR_W, CURSOR_H);
+    }
+}
+
+void wm_refresh_rtc_cache(DesktopState *st, bool force) {
+    if (st == NULL) {
+        return;
+    }
+    DosMemInfo mi;
+    user_memzero(&mi, sizeof(mi));
+    uint64_t now_ms = st->cached_rtc_ms + 900ULL;
+    if (dos_meminfo(&mi) == SYSCALL_OK) {
+        now_ms = mi.uptime_ms;
+    }
+    if (!force && st->cached_rtc[0] != '\0' && now_ms < (st->cached_rtc_ms + 900ULL)) {
+        return;
+    }
+
+    DosRtcTime rt;
+    user_memzero(&rt, sizeof(rt));
+    if (dos_rtc_time(&rt) == SYSCALL_OK) {
+        char n[8];
+        st->cached_rtc[0] = '\0';
+        desktop_u64_to_dec2(rt.hour, n, sizeof(n));
+        desktop_str_append(st->cached_rtc, sizeof(st->cached_rtc), n);
+        desktop_str_append(st->cached_rtc, sizeof(st->cached_rtc), ":");
+        desktop_u64_to_dec2(rt.minute, n, sizeof(n));
+        desktop_str_append(st->cached_rtc, sizeof(st->cached_rtc), n);
+        desktop_str_append(st->cached_rtc, sizeof(st->cached_rtc), ":");
+        desktop_u64_to_dec2(rt.second, n, sizeof(n));
+        desktop_str_append(st->cached_rtc, sizeof(st->cached_rtc), n);
+        desktop_str_append(st->cached_rtc, sizeof(st->cached_rtc), " UTC");
+        st->cached_rtc_ms = now_ms;
+    }
+}
+
+bool wm_poll_coalesced_event(DesktopState *st,
+                             DosInputEvent *out_ev,
+                             uint64_t timeout_ms,
+                             DosInputEvent *pending_ev,
+                             bool *has_pending) {
+    if (out_ev == NULL || pending_ev == NULL || has_pending == NULL) {
+        return false;
+    }
+    if (*has_pending) {
+        *out_ev = *pending_ev;
+        *has_pending = false;
+    } else {
+        user_memzero(out_ev, sizeof(*out_ev));
+        if (dos_input_poll(out_ev, timeout_ms) <= 0LL) {
+            return false;
+        }
+    }
+
+    if (out_ev->type == DOS_INPUT_MOUSE_MOVE) {
+        DosInputEvent next_ev;
+        user_memzero(&next_ev, sizeof(next_ev));
+        while (dos_input_poll(&next_ev, 0ULL) > 0LL) {
+            if (next_ev.type == DOS_INPUT_MOUSE_MOVE) {
+                *out_ev = next_ev;
+                if (st != NULL) {
+                    st->routed_events++;
+                }
+            } else {
+                *pending_ev = next_ev;
+                *has_pending = true;
+                break;
+            }
+            user_memzero(&next_ev, sizeof(next_ev));
+        }
+    }
+    return true;
+}
+
 void wm_draw_folder_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale) {
     uint32_t tab = gfx_rgb(s, 217U, 119U, 6U);
     uint32_t body = gfx_rgb(s, 251U, 191U, 36U);
@@ -330,7 +430,7 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
     }
 }
 
-void wm_render_desktop_full(DesktopState *st) {
+static void wm_render_desktop_scene(DesktopState *st) {
     wm_cursor_restore(st);
     DosGfxSurface *s = &st->gfx;
     int32_t fb_w = (int32_t)s->fb.width;
@@ -386,16 +486,9 @@ void wm_render_desktop_full(DesktopState *st) {
                   st->last_net.link_up ? "NET:UP" : "NET:DOWN",
                   st->last_net.link_up ? green : muted, bar_bg, false, 1);
 
-    DosRtcTime rt;
-    user_memzero(&rt, sizeof(rt));
-    if (dos_rtc_time(&rt) == SYSCALL_OK) {
-        char clk[24];
-        char n[8];
-        clk[0] = '\0';
-        desktop_u64_to_dec2(rt.hour, n, sizeof(n)); desktop_str_append(clk, sizeof(clk), n); desktop_str_append(clk, sizeof(clk), ":");
-        desktop_u64_to_dec2(rt.minute, n, sizeof(n)); desktop_str_append(clk, sizeof(clk), n); desktop_str_append(clk, sizeof(clk), ":");
-        desktop_u64_to_dec2(rt.second, n, sizeof(n)); desktop_str_append(clk, sizeof(clk), n); desktop_str_append(clk, sizeof(clk), " UTC");
-        gfx_draw_text(s, fb_w - 370, 13, clk, green, bar_bg, false, 1);
+    wm_refresh_rtc_cache(st, false);
+    if (st->cached_rtc[0] != '\0') {
+        gfx_draw_text(s, fb_w - 370, 13, st->cached_rtc, green, bar_bg, false, 1);
     }
 
     gfx_fill_rect(s, fb_w - 266, 5, 74, 24, gfx_rgb(s, 51U, 65U, 85U));
@@ -434,6 +527,16 @@ void wm_render_desktop_full(DesktopState *st) {
     }
 
     wm_cursor_draw(st);
+}
+
+void wm_render_desktop_dirty(DesktopState *st, int32_t rx, int32_t ry, int32_t rw, int32_t rh) {
+    wm_render_desktop_scene(st);
+    gfx_present_rect(&st->gfx, rx, ry, rw, rh);
+}
+
+void wm_render_desktop_full(DesktopState *st) {
+    wm_render_desktop_scene(st);
+    gfx_present_full(&st->gfx);
 }
 
 void wm_bring_to_front(DesktopState *st, uint32_t win_idx) {

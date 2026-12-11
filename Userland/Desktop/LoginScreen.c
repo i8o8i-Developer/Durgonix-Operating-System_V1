@@ -92,9 +92,23 @@ static void anim_blit_center(DosGfxSurface *s) {
     int32_t dst_x = ((int32_t)s->fb.width - ANIM_STAGE_W) / 2;
     int32_t dst_y = ((int32_t)s->fb.height - ANIM_STAGE_H) / 2;
     for (int32_t row = 0; row < ANIM_STAGE_H; row++) {
-        volatile uint32_t *dst = &s->pixels[((uint32_t)(dst_y + row) * s->pitch_pixels) + (uint32_t)dst_x];
+        uint64_t row_off = ((uint64_t)(uint32_t)(dst_y + row) * s->pitch_pixels) + (uint64_t)(uint32_t)dst_x;
+        volatile uint32_t *dst = &s->pixels[row_off];
         const uint32_t *src = &g_anim_buf[row * ANIM_STAGE_W];
-        for (int32_t col = 0; col < ANIM_STAGE_W; col++) {
+        uint64_t vram_addr = s->fb.mapped_address + (row_off * 4ULL);
+        int32_t col = 0;
+        if ((vram_addr & 7ULL) != 0ULL && col < ANIM_STAGE_W) {
+            dst[col] = src[col];
+            col++;
+            vram_addr += 4ULL;
+        }
+        while ((col + 1) < ANIM_STAGE_W) {
+            uint64_t packed = (uint64_t)src[col] | ((uint64_t)src[col + 1] << 32U);
+            *(volatile uint64_t *)(uintptr_t)vram_addr = packed;
+            col += 2;
+            vram_addr += 8ULL;
+        }
+        if (col < ANIM_STAGE_W) {
             dst[col] = src[col];
         }
     }
@@ -121,106 +135,184 @@ void play_boot_animation(DesktopState *st) {
         -1024, -1019, -1004, -980, -946, -903, -851, -792,
          -724,  -650,  -569, -483, -392, -297, -199, -100
     };
-    static const char *STAGES[4] = {
-        "Starting Graphics Compositor...",
-        "Mounting Durgonix File System...",
-        "Initializing Ring-3 Services...",
-        "Launching Desktop Workspace..."
+    static const char *STAGES[5] = {
+        "Validating UEFI Memory Map & Paging...",
+        "Starting ACPI, APIC & PIT Drivers...",
+        "Mounting Durgonix File System (DFS)...",
+        "Initializing Ring-3 Syscall Sandbox...",
+        "Launching Durgonix Desktop Workspace..."
     };
+
+    const uint64_t duration_ms = 5000ULL;
+    const uint32_t target_fps = 30U;
 
     DosGfxSurface *s = &st->gfx;
     uint32_t bg = anim_pack(s, 8U, 12U, 20U);
     uint32_t track_col = anim_pack(s, 26U, 36U, 54U);
+    uint32_t border_col = anim_pack(s, 42U, 62U, 92U);
     uint32_t cyan = anim_pack(s, 56U, 189U, 248U);
     uint32_t teal = anim_pack(s, 45U, 212U, 191U);
     uint32_t green = anim_pack(s, 74U, 222U, 128U);
     uint32_t glint = anim_pack(s, 224U, 242U, 254U);
+    uint32_t muted = anim_pack(s, 148U, 163U, 184U);
 
     user_println("[DOS DESKTOP] Playing Boot Splash Animation...");
     gfx_fill_rect(s, 0, 0, (int32_t)s->fb.width, (int32_t)s->fb.height, bg);
+    gfx_present_full(s);
 
-    const uint32_t total_frames = 44U;
+    DosMemInfo mi;
+    user_memzero(&mi, sizeof(mi));
+    uint64_t start_ms = 0ULL;
+    if (dos_meminfo(&mi) == SYSCALL_OK) {
+        start_ms = mi.uptime_ms;
+    }
+
     const int32_t ecx = ANIM_STAGE_W / 2;
-    const int32_t ecy = 68;
+    const int32_t ecy = 72;
+    uint32_t frame_idx = 0U;
 
-    for (uint32_t frame = 0U; frame <= total_frames; frame++) {
+    for (;;) {
+        user_memzero(&mi, sizeof(mi));
+        uint64_t now_ms = start_ms + (((uint64_t)frame_idx * 1000ULL) / (uint64_t)target_fps);
+        if (dos_meminfo(&mi) == SYSCALL_OK) {
+            now_ms = mi.uptime_ms;
+        }
+        uint64_t elapsed_ms = (now_ms >= start_ms) ? (now_ms - start_ms) : 0ULL;
+        if (elapsed_ms > duration_ms) {
+            elapsed_ms = duration_ms;
+        }
+
         anim_fill_rect(0, 0, ANIM_STAGE_W, ANIM_STAGE_H, bg);
 
         for (uint32_t a = 0U; a < 64U; a++) {
-            int32_t gx = ecx + ((42 * COS64[a]) / 1024);
-            int32_t gy = ecy + ((42 * SIN64[a]) / 1024);
-            anim_put(gx, gy, track_col);
-            anim_put(ecx + ((31 * COS64[a]) / 1024), ecy + ((31 * SIN64[a]) / 1024), track_col);
+            anim_put(ecx + ((46 * COS64[a]) / 1024), ecy + ((46 * SIN64[a]) / 1024), track_col);
+            anim_put(ecx + ((34 * COS64[a]) / 1024), ecy + ((34 * SIN64[a]) / 1024), track_col);
         }
 
-        uint32_t arc_steps = 8U + ((frame * 64U) / total_frames);
-        if (arc_steps > 64U) {
-            arc_steps = 64U;
+        /* Dual Counter-Rotating Orbital Rings Driven By Wall-Clock Elapsed Milliseconds. */
+        uint32_t outer_steps = 12U + (uint32_t)((elapsed_ms * 44ULL) / duration_ms);
+        if (outer_steps > 56U) {
+            outer_steps = 56U;
         }
-        uint32_t base_rot = (frame * 2U) & 63U;
-        for (uint32_t step = 0U; step < arc_steps; step++) {
-            uint32_t idx = (base_rot + step) & 63U;
-            uint32_t col = anim_lerp_rgb(s, 24U, 96U, 168U, 56U, 189U, 248U, step, arc_steps);
-            anim_fill_rect(ecx + ((42 * COS64[idx]) / 1024) - 1,
-                           ecy + ((42 * SIN64[idx]) / 1024) - 1,
+        uint32_t outer_rot = (uint32_t)((elapsed_ms / 24ULL) & 63ULL);
+        for (uint32_t step = 0U; step < outer_steps; step++) {
+            uint32_t idx = (outer_rot + step) & 63U;
+            uint32_t col = anim_lerp_rgb(s, 20U, 82U, 148U, 56U, 189U, 248U, step, outer_steps);
+            anim_fill_rect(ecx + ((46 * COS64[idx]) / 1024) - 1,
+                           ecy + ((46 * SIN64[idx]) / 1024) - 1,
                            3,
                            3,
                            col);
         }
-        uint32_t tip_idx = (base_rot + arc_steps) & 63U;
-        anim_fill_rect(ecx + ((42 * COS64[tip_idx]) / 1024) - 3,
-                       ecy + ((42 * SIN64[tip_idx]) / 1024) - 3,
+        uint32_t tip_idx = (outer_rot + outer_steps) & 63U;
+        anim_fill_rect(ecx + ((46 * COS64[tip_idx]) / 1024) - 3,
+                       ecy + ((46 * SIN64[tip_idx]) / 1024) - 3,
                        6,
                        6,
                        glint);
 
-        uint32_t fade_f = (frame < 16U) ? frame : 16U;
-        uint32_t diamond_col = anim_lerp_rgb(s, 8U, 12U, 20U, 74U, 222U, 128U, fade_f, 16U);
-        anim_draw_line(ecx, ecy - 24, ecx + 24, ecy, diamond_col);
-        anim_draw_line(ecx + 24, ecy, ecx, ecy + 24, diamond_col);
-        anim_draw_line(ecx, ecy + 24, ecx - 24, ecy, diamond_col);
-        anim_draw_line(ecx - 24, ecy, ecx, ecy - 24, diamond_col);
+        uint32_t inner_rot = (64U - ((uint32_t)((elapsed_ms / 34ULL) & 63ULL))) & 63U;
+        for (uint32_t step = 0U; step < 20U; step++) {
+            uint32_t idx = (inner_rot + step) & 63U;
+            uint32_t col = anim_lerp_rgb(s, 16U, 64U, 56U, 74U, 222U, 128U, step, 20U);
+            anim_put(ecx + ((34 * COS64[idx]) / 1024),
+                     ecy + ((34 * SIN64[idx]) / 1024),
+                     col);
+        }
 
-        uint32_t mono_col = anim_lerp_rgb(s, 8U, 12U, 20U, 248U, 250U, 252U, fade_f, 16U);
+        uint32_t fade_num = (elapsed_ms < 900ULL) ? (uint32_t)elapsed_ms : 900U;
+        uint32_t diamond_col = anim_lerp_rgb(s, 8U, 12U, 20U, 74U, 222U, 128U, fade_num, 900U);
+        anim_draw_line(ecx, ecy - 25, ecx + 25, ecy, diamond_col);
+        anim_draw_line(ecx + 25, ecy, ecx, ecy + 25, diamond_col);
+        anim_draw_line(ecx, ecy + 25, ecx - 25, ecy, diamond_col);
+        anim_draw_line(ecx - 25, ecy, ecx, ecy - 25, diamond_col);
+
+        uint32_t mono_col = anim_lerp_rgb(s, 8U, 12U, 20U, 248U, 250U, 252U, fade_num, 900U);
         anim_draw_text(ecx - 8, ecy - 8, "D", mono_col, 2);
 
-        uint32_t title_fade = (frame < 18U) ? frame : 18U;
-        uint32_t title_col = anim_lerp_rgb(s, 8U, 12U, 20U, 240U, 248U, 255U, title_fade, 18U);
-        uint32_t sub_col = anim_lerp_rgb(s, 8U, 12U, 20U, 56U, 189U, 248U, title_fade, 18U);
-        anim_draw_text((ANIM_STAGE_W - (11 * 24)) / 2, 130, "DURGONIX OS", title_col, 3);
-        anim_draw_text((ANIM_STAGE_W - (28 * 8)) / 2, 166, "VERSION 1.0  |  X86_64 UEFI", sub_col, 1);
+        uint32_t title_num = (elapsed_ms > 200ULL) ? (uint32_t)(elapsed_ms - 200ULL) : 0U;
+        if (title_num > 1000U) {
+            title_num = 1000U;
+        }
+        uint32_t title_col = anim_lerp_rgb(s, 8U, 12U, 20U, 240U, 248U, 255U, title_num, 1000U);
+        uint32_t sub_col = anim_lerp_rgb(s, 8U, 12U, 20U, 56U, 189U, 248U, title_num, 1000U);
+        anim_draw_text((ANIM_STAGE_W - (11 * 24)) / 2, 136, "DURGONIX OS", title_col, 3);
+        anim_draw_text((ANIM_STAGE_W - (28 * 8)) / 2, 172, "VERSION 1.0  |  X86_64 UEFI", sub_col, 1);
 
-        int32_t bar_w = 300;
+        int32_t bar_w = 340;
         int32_t bar_x = (ANIM_STAGE_W - bar_w) / 2;
-        int32_t bar_y = 196;
-        anim_fill_rect(bar_x, bar_y, bar_w, 8, track_col);
-        int32_t fill_w = (int32_t)((frame * (uint32_t)bar_w) / total_frames);
+        int32_t bar_y = 202;
+        anim_fill_rect(bar_x - 1, bar_y - 1, bar_w + 2, 12, border_col);
+        anim_fill_rect(bar_x, bar_y, bar_w, 10, track_col);
+        int32_t fill_w = (int32_t)((elapsed_ms * (uint64_t)bar_w) / duration_ms);
         if (fill_w > 0) {
             int32_t half_w = fill_w / 2;
-            anim_fill_rect(bar_x, bar_y + 1, half_w, 6, cyan);
-            anim_fill_rect(bar_x + half_w, bar_y + 1, fill_w - half_w, 6, teal);
-            int32_t sheen_x = ((int32_t)(frame * 11U) % (bar_w + 40)) - 20;
+            anim_fill_rect(bar_x, bar_y + 1, half_w, 8, cyan);
+            anim_fill_rect(bar_x + half_w, bar_y + 1, fill_w - half_w, 8, teal);
+            int32_t sheen_x = ((int32_t)(elapsed_ms / 18ULL) % (bar_w + 48)) - 24;
             if (sheen_x >= 0 && sheen_x < fill_w) {
-                int32_t sw = ((sheen_x + 18) <= fill_w) ? 18 : (fill_w - sheen_x);
-                anim_fill_rect(bar_x + sheen_x, bar_y + 1, sw, 6, green);
+                int32_t sw = ((sheen_x + 22) <= fill_w) ? 22 : (fill_w - sheen_x);
+                anim_fill_rect(bar_x + sheen_x, bar_y + 1, sw, 8, green);
             }
         }
 
-        uint32_t st_idx = (frame * 4U) / (total_frames + 1U);
-        if (st_idx > 3U) {
-            st_idx = 3U;
+        uint32_t st_idx = (uint32_t)((elapsed_ms * 5ULL) / (duration_ms + 1ULL));
+        if (st_idx > 4U) {
+            st_idx = 4U;
         }
         const char *st_msg = STAGES[st_idx];
         anim_draw_text((ANIM_STAGE_W - ((int32_t)user_strlen(st_msg) * 8)) / 2,
-                       220,
+                       226,
                        st_msg,
-                       anim_pack(s, 148U, 163U, 184U),
+                       muted,
+                       1);
+
+        uint64_t pct = (elapsed_ms * 100ULL) / duration_ms;
+        uint64_t tenths = elapsed_ms / 100ULL;
+        char status_line[48];
+        char num[16];
+        status_line[0] = '\0';
+        desktop_u64_to_dec(pct, num, sizeof(num));
+        desktop_str_append(status_line, sizeof(status_line), num);
+        desktop_str_append(status_line, sizeof(status_line), "%  (");
+        desktop_u64_to_dec(tenths / 10ULL, num, sizeof(num));
+        desktop_str_append(status_line, sizeof(status_line), num);
+        desktop_str_append(status_line, sizeof(status_line), ".");
+        desktop_u64_to_dec(tenths % 10ULL, num, sizeof(num));
+        desktop_str_append(status_line, sizeof(status_line), num);
+        desktop_str_append(status_line, sizeof(status_line), "s / 5.0s)");
+        anim_draw_text((ANIM_STAGE_W - ((int32_t)user_strlen(status_line) * 8)) / 2,
+                       246,
+                       status_line,
+                       sub_col,
                        1);
 
         anim_blit_center(s);
 
-        DosInputEvent ev;
-        (void)dos_input_poll(&ev, 42ULL);
+        if (elapsed_ms >= duration_ms) {
+            break;
+        }
+
+        frame_idx++;
+        uint64_t next_target_ms = start_ms + (((uint64_t)frame_idx * 1000ULL) / (uint64_t)target_fps);
+        if (next_target_ms > (start_ms + duration_ms)) {
+            next_target_ms = start_ms + duration_ms;
+        }
+        for (;;) {
+            DosInputEvent ev;
+            while (dos_input_poll(&ev, 0ULL) > 0LL) {
+                /* Drain Early Input Packets So Mouse Jitter Never Short-Circuits The 5s Timer. */
+            }
+            user_memzero(&mi, sizeof(mi));
+            if (dos_meminfo(&mi) != SYSCALL_OK) {
+                break;
+            }
+            if (mi.uptime_ms >= next_target_ms) {
+                break;
+            }
+            uint64_t rem = next_target_ms - mi.uptime_ms;
+            (void)dos_input_poll(&ev, (rem > 20ULL) ? 20ULL : rem);
+        }
     }
 }
 
@@ -252,16 +344,9 @@ static void draw_login_ui(DesktopState *st,
     gfx_draw_line(s, 0, TOP_BAR_HEIGHT, fb_w - 1, TOP_BAR_HEIGHT, gfx_rgb(s, 42U, 88U, 148U));
     gfx_draw_text(s, 16, 13, "DURGONIX OS V1  |  User Authentication", muted, bar_bg, false, 1);
 
-    DosRtcTime rt;
-    user_memzero(&rt, sizeof(rt));
-    if (dos_rtc_time(&rt) == SYSCALL_OK) {
-        char clk[24];
-        char n[8];
-        clk[0] = '\0';
-        desktop_u64_to_dec2(rt.hour, n, sizeof(n)); desktop_str_append(clk, sizeof(clk), n); desktop_str_append(clk, sizeof(clk), ":");
-        desktop_u64_to_dec2(rt.minute, n, sizeof(n)); desktop_str_append(clk, sizeof(clk), n); desktop_str_append(clk, sizeof(clk), ":");
-        desktop_u64_to_dec2(rt.second, n, sizeof(n)); desktop_str_append(clk, sizeof(clk), n); desktop_str_append(clk, sizeof(clk), " UTC");
-        gfx_draw_text(s, fb_w - 294, 13, clk, green, bar_bg, false, 1);
+    wm_refresh_rtc_cache(st, false);
+    if (st->cached_rtc[0] != '\0') {
+        gfx_draw_text(s, fb_w - 294, 13, st->cached_rtc, green, bar_bg, false, 1);
     }
 
     gfx_fill_rect(s, fb_w - 184, 5, 76, 24, gfx_rgb(s, 120U, 53U, 15U));
@@ -329,6 +414,7 @@ static void draw_login_ui(DesktopState *st,
     gfx_draw_text(s, cx + 68, cy + 298, "Accounts: admin | user | guest", muted, card_bg, false, 1);
 
     wm_cursor_draw(st);
+    gfx_present_full(s);
 }
 
 static bool validate_login_credentials(const char *username, const char *password) {
@@ -355,18 +441,22 @@ void play_login_screen(DesktopState *st) {
     user_println("[DOS DESKTOP] Login Screen Ready");
     draw_login_ui(st, username, plen, focus_field, err_msg);
 
+    DosInputEvent pending_ev;
+    bool has_pending = false;
+    user_memzero(&pending_ev, sizeof(pending_ev));
     for (;;) {
         DosInputEvent ev;
-        user_memzero(&ev, sizeof(ev));
-        if (dos_input_poll(&ev, 50ULL) <= 0LL) {
+        if (!wm_poll_coalesced_event(st, &ev, 50ULL, &pending_ev, &has_pending)) {
+            uint64_t prev_rtc_ms = st->cached_rtc_ms;
+            wm_refresh_rtc_cache(st, false);
+            if (st->cached_rtc_ms != prev_rtc_ms) {
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+            }
             continue;
         }
 
         if (ev.type == DOS_INPUT_MOUSE_MOVE) {
-            wm_cursor_restore(st);
-            st->cursor_x = ev.x;
-            st->cursor_y = ev.y;
-            wm_cursor_draw(st);
+            wm_move_cursor(st, ev.x, ev.y);
             continue;
         }
 

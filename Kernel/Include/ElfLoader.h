@@ -7,7 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define ELF_MAX_MAPPED_FRAMES 256U
+/* Allow Up To 12 MiB Per User Image (Supports Full 1080p Desktop Backbuffer). */
+#define ELF_MAX_MAPPED_FRAMES 3072U
 
 typedef struct ElfLoadResult {
     uint64_t entry_point;

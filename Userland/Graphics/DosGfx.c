@@ -1,6 +1,9 @@
 #include "DosGfx.h"
 #include "DosFont8x8.h"
 
+/* Cached RAM Backbuffer Eliminates Slow Uncached VRAM Reads And Flicker. */
+static uint32_t g_dos_gfx_backbuffer[DOS_GFX_MAX_BACKBUFFER_PIXELS];
+
 bool gfx_initialize(DosGfxSurface *surface) {
     if (surface == NULL) {
         return false;
@@ -14,6 +17,14 @@ bool gfx_initialize(DosGfxSurface *surface) {
     }
     surface->pixels = (volatile uint32_t *)(uintptr_t)surface->fb.mapped_address;
     surface->pitch_pixels = (uint32_t)(surface->fb.pitch / 4ULL);
+    if (surface->fb.width > 0ULL &&
+        surface->fb.height > 0ULL &&
+        surface->fb.width <= 1920ULL &&
+        surface->fb.height <= 1080ULL &&
+        (surface->fb.width * surface->fb.height) <= (uint64_t)DOS_GFX_MAX_BACKBUFFER_PIXELS) {
+        surface->backbuffer = g_dos_gfx_backbuffer;
+        surface->backbuffer_stride = (uint32_t)surface->fb.width;
+    }
     return true;
 }
 
@@ -33,6 +44,10 @@ void gfx_put_pixel(DosGfxSurface *surface, int32_t x, int32_t y, uint32_t color)
     if ((uint64_t)x >= surface->fb.width || (uint64_t)y >= surface->fb.height) {
         return;
     }
+    if (surface->backbuffer != NULL) {
+        surface->backbuffer[((uint32_t)y * surface->backbuffer_stride) + (uint32_t)x] = color;
+        return;
+    }
     surface->pixels[((uint32_t)y * surface->pitch_pixels) + (uint32_t)x] = color;
 }
 
@@ -42,6 +57,9 @@ uint32_t gfx_get_pixel(const DosGfxSurface *surface, int32_t x, int32_t y) {
     }
     if ((uint64_t)x >= surface->fb.width || (uint64_t)y >= surface->fb.height) {
         return 0U;
+    }
+    if (surface->backbuffer != NULL) {
+        return surface->backbuffer[((uint32_t)y * surface->backbuffer_stride) + (uint32_t)x];
     }
     return surface->pixels[((uint32_t)y * surface->pitch_pixels) + (uint32_t)x];
 }
@@ -62,6 +80,19 @@ void gfx_fill_rect(DosGfxSurface *surface, int32_t x, int32_t y, int32_t w, int3
     if (y1 > max_h) {
         y1 = max_h;
     }
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+
+    if (surface->backbuffer != NULL) {
+        for (int32_t py = y0; py < y1; py++) {
+            uint32_t *row = &surface->backbuffer[(uint32_t)py * surface->backbuffer_stride];
+            for (int32_t px = x0; px < x1; px++) {
+                row[px] = color;
+            }
+        }
+        return;
+    }
 
     for (int32_t py = y0; py < y1; py++) {
         volatile uint32_t *row = &surface->pixels[(uint32_t)py * surface->pitch_pixels];
@@ -69,6 +100,53 @@ void gfx_fill_rect(DosGfxSurface *surface, int32_t x, int32_t y, int32_t w, int3
             row[px] = color;
         }
     }
+}
+
+void gfx_present_rect(const DosGfxSurface *surface, int32_t x, int32_t y, int32_t w, int32_t h) {
+    if (surface == NULL || surface->pixels == NULL || surface->backbuffer == NULL || w <= 0 || h <= 0) {
+        return;
+    }
+    int32_t max_w = (int32_t)surface->fb.width;
+    int32_t max_h = (int32_t)surface->fb.height;
+    int32_t x0 = (x < 0) ? 0 : x;
+    int32_t y0 = (y < 0) ? 0 : y;
+    int32_t x1 = ((x + w) > max_w) ? max_w : (x + w);
+    int32_t y1 = ((y + h) > max_h) ? max_h : (y + h);
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+
+    int32_t count = x1 - x0;
+    for (int32_t py = y0; py < y1; py++) {
+        uint64_t row_off = ((uint64_t)(uint32_t)py * surface->pitch_pixels) + (uint64_t)(uint32_t)x0;
+        const uint32_t *src = &surface->backbuffer[((uint32_t)py * surface->backbuffer_stride) + (uint32_t)x0];
+        volatile uint32_t *dst = &surface->pixels[row_off];
+        uint64_t vram_addr = surface->fb.mapped_address + (row_off * 4ULL);
+        int32_t px = 0;
+
+        /* Align VRAM Pointer To 8 Bytes Before Issuing Sequential 64-Bit Stores. */
+        if ((vram_addr & 7ULL) != 0ULL && px < count) {
+            dst[px] = src[px];
+            px++;
+            vram_addr += 4ULL;
+        }
+        while ((px + 1) < count) {
+            uint64_t packed = (uint64_t)src[px] | ((uint64_t)src[px + 1] << 32U);
+            *(volatile uint64_t *)(uintptr_t)vram_addr = packed;
+            px += 2;
+            vram_addr += 8ULL;
+        }
+        if (px < count) {
+            dst[px] = src[px];
+        }
+    }
+}
+
+void gfx_present_full(const DosGfxSurface *surface) {
+    if (surface == NULL) {
+        return;
+    }
+    gfx_present_rect(surface, 0, 0, (int32_t)surface->fb.width, (int32_t)surface->fb.height);
 }
 
 void gfx_draw_rect(DosGfxSurface *surface, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {
