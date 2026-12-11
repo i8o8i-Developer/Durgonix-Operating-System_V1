@@ -259,29 +259,9 @@ void play_boot_animation(DesktopState *st) {
         }
         const char *st_msg = STAGES[st_idx];
         anim_draw_text((ANIM_STAGE_W - ((int32_t)user_strlen(st_msg) * 8)) / 2,
-                       226,
+                       230,
                        st_msg,
                        muted,
-                       1);
-
-        uint64_t pct = (elapsed_ms * 100ULL) / duration_ms;
-        uint64_t tenths = elapsed_ms / 100ULL;
-        char status_line[48];
-        char num[16];
-        status_line[0] = '\0';
-        desktop_u64_to_dec(pct, num, sizeof(num));
-        desktop_str_append(status_line, sizeof(status_line), num);
-        desktop_str_append(status_line, sizeof(status_line), "%  (");
-        desktop_u64_to_dec(tenths / 10ULL, num, sizeof(num));
-        desktop_str_append(status_line, sizeof(status_line), num);
-        desktop_str_append(status_line, sizeof(status_line), ".");
-        desktop_u64_to_dec(tenths % 10ULL, num, sizeof(num));
-        desktop_str_append(status_line, sizeof(status_line), num);
-        desktop_str_append(status_line, sizeof(status_line), "s / 5.0s)");
-        anim_draw_text((ANIM_STAGE_W - ((int32_t)user_strlen(status_line) * 8)) / 2,
-                       246,
-                       status_line,
-                       sub_col,
                        1);
 
         anim_blit_center(s);
@@ -343,16 +323,18 @@ static void draw_login_ui(DesktopState *st,
 
     wm_refresh_rtc_cache(st, false);
     if (st->cached_rtc[0] != '\0') {
-        gfx_draw_text(s, fb_w - 294, 13, st->cached_rtc, green, bar_bg, false, 1);
+        gfx_draw_text(s, fb_w - 280, 13, st->cached_rtc, green, bar_bg, false, 1);
     }
 
-    gfx_fill_rect(s, fb_w - 184, 5, 76, 24, gfx_rgb(s, 120U, 53U, 15U));
-    gfx_draw_rect(s, fb_w - 184, 5, 76, 24, gold);
-    gfx_draw_text(s, fb_w - 170, 13, "Reboot", white, bar_bg, false, 1);
+    int32_t rx = TOP_BTN_REBOOT_X(fb_w);
+    gfx_fill_rect(s, rx, 5, TOP_BTN_W_REBOOT, 24, gfx_rgb(s, 120U, 53U, 15U));
+    gfx_draw_rect(s, rx, 5, TOP_BTN_W_REBOOT, 24, gold);
+    gfx_draw_text(s, rx + 10, 13, "Reboot", white, bar_bg, false, 1);
 
-    gfx_fill_rect(s, fb_w - 100, 5, 90, 24, gfx_rgb(s, 153U, 27U, 27U));
-    gfx_draw_rect(s, fb_w - 100, 5, 90, 24, red);
-    gfx_draw_text(s, fb_w - 91, 13, "Power Off", white, bar_bg, false, 1);
+    int32_t px = TOP_BTN_POWER_X(fb_w);
+    gfx_fill_rect(s, px, 5, TOP_BTN_W_POWER, 24, gfx_rgb(s, 153U, 27U, 27U));
+    gfx_draw_rect(s, px, 5, TOP_BTN_W_POWER, 24, red);
+    gfx_draw_text(s, px + 6, 13, "Power Off", white, bar_bg, false, 1);
 
     int32_t card_w = 420;
     int32_t card_h = 336;
@@ -366,7 +348,8 @@ static void draw_login_ui(DesktopState *st,
 
     gfx_draw_circle(s, cx + (card_w / 2), cy + 44, 22, cyan);
     gfx_draw_text(s, cx + (card_w / 2) - 8, cy + 36, "D", white, card_bg, false, 2);
-    gfx_draw_text(s, cx + 92, cy + 78, "Sign In To Durgonix OS", white, card_bg, false, 1);
+    const char *sign_hdr = "Sign In To Durgonix OS";
+    gfx_draw_text(s, cx + ((card_w - ((int32_t)user_strlen(sign_hdr) * 8)) / 2), cy + 78, sign_hdr, white, card_bg, false, 1);
 
     int32_t fx = cx + 36;
     int32_t fw = card_w - 72;
@@ -408,7 +391,8 @@ static void draw_login_ui(DesktopState *st,
     gfx_draw_rect(s, fx + 182, cy + 244, 166, 32, card_border);
     gfx_draw_text(s, fx + 218, cy + 256, "Guest Login", muted, card_bg, false, 1);
 
-    gfx_draw_text(s, cx + 68, cy + 298, "Accounts: admin | user | guest", muted, card_bg, false, 1);
+    const char *acct_hdr = "Accounts: admin | user | guest";
+    gfx_draw_text(s, cx + ((card_w - ((int32_t)user_strlen(acct_hdr) * 8)) / 2), cy + 298, acct_hdr, muted, card_bg, false, 1);
 
     wm_cursor_draw(st);
     gfx_present_full(s);
@@ -467,11 +451,11 @@ void play_login_screen(DesktopState *st) {
             st->cursor_x = ev.x;
             st->cursor_y = ev.y;
 
-            if (desktop_point_in_rect(ev.x, ev.y, fb_w - 184, 5, 76, 24)) {
+            if (desktop_point_in_rect(ev.x, ev.y, TOP_BTN_REBOOT_X(fb_w), 0, TOP_BTN_W_REBOOT, TOP_BAR_HEIGHT)) {
                 user_memzero(password, sizeof(password));
                 dos_reboot();
             }
-            if (desktop_point_in_rect(ev.x, ev.y, fb_w - 100, 5, 90, 24)) {
+            if (desktop_point_in_rect(ev.x, ev.y, TOP_BTN_POWER_X(fb_w), 0, TOP_BTN_W_POWER, TOP_BAR_HEIGHT)) {
                 user_memzero(password, sizeof(password));
                 dos_poweroff();
             }

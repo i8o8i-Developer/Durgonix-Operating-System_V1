@@ -55,9 +55,9 @@ void explorer_navigate(DesktopState *st, const char *path, bool record_hist) {
     explorer_refresh_selection_preview(st);
 
     char num[12];
-    (void)user_strcpy_bounded(st->exp_status, "DFS V1  |  ", sizeof(st->exp_status));
+    (void)user_strcpy_bounded(st->exp_status, "DFS V1 | Path: ", sizeof(st->exp_status));
     desktop_str_append(st->exp_status, sizeof(st->exp_status), target);
-    desktop_str_append(st->exp_status, sizeof(st->exp_status), "  (");
+    desktop_str_append(st->exp_status, sizeof(st->exp_status), " (");
     desktop_u64_to_dec((uint64_t)cnt, num, sizeof(num));
     desktop_str_append(st->exp_status, sizeof(st->exp_status), num);
     desktop_str_append(st->exp_status, sizeof(st->exp_status), " Items)");
@@ -164,8 +164,8 @@ void draw_files_interior(DesktopState *st) {
 
     int32_t body_y = tb_y + 36;
     int32_t body_h = win->h - WM_TITLEBAR_HEIGHT - 70;
-    int32_t side_w = (iw < 540) ? 98 : 116;
-    int32_t insp_w = (iw < 540) ? 164 : 198;
+    int32_t side_w = (iw < 540) ? 116 : 126;
+    int32_t insp_w = (iw < 540) ? 172 : 200;
     int32_t list_x = ix + side_w + 6;
     int32_t list_w = iw - side_w - insp_w - 12;
     int32_t insp_x = list_x + list_w + 6;
@@ -190,15 +190,22 @@ void draw_files_interior(DesktopState *st) {
     gfx_fill_rect(s, list_x, body_y, list_w, body_h, pane_bg);
     gfx_draw_rect(s, list_x, body_y, list_w, body_h, border);
     gfx_fill_rect(s, list_x + 1, body_y + 1, list_w - 2, 22, bar_bg);
-    bool show_type_col = (list_w >= 250);
+    bool show_type_col = (list_w >= 260);
+    int32_t size_col_x = list_x + list_w - 54;
+    int32_t type_col_x = list_x + list_w - 108;
     gfx_draw_text(s, list_x + 26, body_y + 8, "Name", muted, bar_bg, false, 1);
     if (show_type_col) {
-        gfx_draw_text(s, list_x + list_w - 102, body_y + 8, "Type", muted, bar_bg, false, 1);
+        gfx_draw_text(s, type_col_x, body_y + 8, "Type", muted, bar_bg, false, 1);
     }
-    gfx_draw_text(s, list_x + list_w - 50, body_y + 8, "Size", muted, bar_bg, false, 1);
+    gfx_draw_text(s, size_col_x, body_y + 8, "Size", muted, bar_bg, false, 1);
     gfx_draw_line(s, list_x, body_y + 23, list_x + list_w - 1, body_y + 23, border);
 
     int64_t max_vis = (body_h > 32) ? ((int64_t)(body_h - 30) / 26LL) : 1LL;
+    int32_t name_right = show_type_col ? (type_col_x - 8) : (size_col_x - 8);
+    size_t max_name = (name_right > (list_x + 34)) ? (size_t)((name_right - (list_x + 26)) / 8) + 1U : 9U;
+    if (max_name > 24U) {
+        max_name = 24U;
+    }
     for (int64_t r = 0LL; r < st->exp_count && r < max_vis; r++) {
         int32_t ry = body_y + 26 + ((int32_t)r * 26);
         bool sel = ((int32_t)r == st->exp_selected);
@@ -215,15 +222,14 @@ void draw_files_interior(DesktopState *st) {
             wm_draw_doc_icon(s, list_x + 6, ry + 6, 1);
         }
 
-        char short_name[20];
-        size_t max_name = show_type_col ? 18U : 16U;
+        char short_name[24];
         (void)user_strcpy_bounded(short_name, ent->name, max_name);
         gfx_draw_text(s, list_x + 26, ry + 8, short_name, white, pane_bg, false, 1);
 
         if (show_type_col) {
             const char *kind = (ent->node_type == DOS_USER_NODE_DIR) ? "DIR"
                              : (desktop_str_ends_with(ent->name, ".elf") ? "ELF64" : "TEXT");
-            gfx_draw_text(s, list_x + list_w - 102, ry + 8, kind,
+            gfx_draw_text(s, type_col_x, ry + 8, kind,
                           (ent->node_type == DOS_USER_NODE_DIR) ? gold : cyan, pane_bg, false, 1);
         }
 
@@ -233,7 +239,7 @@ void draw_files_interior(DesktopState *st) {
         } else {
             desktop_format_size_short(ent->size_bytes, sz, sizeof(sz));
         }
-        gfx_draw_text(s, list_x + list_w - 50, ry + 8, sz, muted, pane_bg, false, 1);
+        gfx_draw_text(s, size_col_x, ry + 8, sz, muted, pane_bg, false, 1);
     }
 
     gfx_fill_rect(s, insp_x, body_y, insp_w, body_h, pane_bg);
@@ -257,14 +263,19 @@ void draw_files_interior(DesktopState *st) {
 
         char meta[24];
         char num[12];
+        size_t max_meta = (insp_w > 66) ? (size_t)((insp_w - 58) / 8) + 1U : 14U;
+        if (max_meta > sizeof(meta)) {
+            max_meta = sizeof(meta);
+        }
         (void)user_strcpy_bounded(meta, "Inode ", sizeof(meta));
         desktop_u64_to_dec(sel_ent->inode_id, num, sizeof(num)); desktop_str_append(meta, sizeof(meta), num);
         if (sel_ent->node_type != DOS_USER_NODE_DIR) {
-            desktop_str_append(meta, sizeof(meta), "  ");
+            desktop_str_append(meta, sizeof(meta), " | ");
             char sbuf[12];
             desktop_format_size_short(sel_ent->size_bytes, sbuf, sizeof(sbuf));
             desktop_str_append(meta, sizeof(meta), sbuf);
         }
+        meta[max_meta - 1U] = '\0';
         gfx_draw_text(s, insp_x + 50, body_y + 46, meta, cyan, pane_bg, false, 1);
 
         int32_t pv_x = insp_x + 8;

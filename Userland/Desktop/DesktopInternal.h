@@ -27,6 +27,13 @@
 #define ANIM_STAGE_W        460
 #define ANIM_STAGE_H        280
 
+#define TOP_BTN_W_LOGOUT    68
+#define TOP_BTN_W_REBOOT    68
+#define TOP_BTN_W_POWER     84
+#define TOP_BTN_POWER_X(w)  ((w) - 92)
+#define TOP_BTN_REBOOT_X(w) ((w) - 166)
+#define TOP_BTN_LOGOUT_X(w) ((w) - 240)
+
 typedef struct WmWindow {
     uint32_t id;
     const char *title;

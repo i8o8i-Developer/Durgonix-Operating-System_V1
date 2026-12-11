@@ -43,6 +43,7 @@ C_SOURCES := \
 	Kernel/Architecture/X86_64/Interrupts/Exceptions.c \
 	Kernel/Architecture/X86_64/Interrupts/Idt.c \
 	Kernel/Architecture/X86_64/Interrupts/Pic.c \
+	Kernel/Core/AcpiPower.c \
 	Kernel/Core/FreestandingRuntime.c \
 	Kernel/Core/KernelMain.c \
 	Kernel/Core/Panic.c \

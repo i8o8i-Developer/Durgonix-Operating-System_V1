@@ -19,7 +19,7 @@ static void init_workspace_layout(DesktopState *st, int32_t fb_w, int32_t fb_h) 
     int32_t desk_x = 108;
     int32_t avail_w = fb_w - desk_x - 16;
     int32_t gap = 12;
-    int32_t term_w = (avail_w * 43) / 100;
+    int32_t term_w = (avail_w * 40) / 100;
     int32_t right_x = desk_x + term_w + gap;
     int32_t right_w = avail_w - term_w - gap;
     int32_t sys_h = (work_h < 660) ? 284 : 300;
@@ -81,8 +81,8 @@ static void handle_window_click(DesktopState *st, WmWindow *w, uint32_t widx, in
         int32_t tb_y = fy + 2;
         int32_t body_y = tb_y + 36;
         int32_t body_h = w->h - WM_TITLEBAR_HEIGHT - 70;
-        int32_t side_w = (fiw < 540) ? 98 : 116;
-        int32_t insp_w = (fiw < 540) ? 164 : 198;
+        int32_t side_w = (fiw < 540) ? 116 : 126;
+        int32_t insp_w = (fiw < 540) ? 172 : 200;
         int32_t list_x = fx + side_w + 6;
         int32_t list_w = fiw - side_w - insp_w - 12;
         int32_t insp_x = list_x + list_w + 6;
@@ -293,12 +293,12 @@ int64_t user_main(void) {
                 }
 
                 if (ev.y < TOP_BAR_HEIGHT) {
-                    if (desktop_point_in_rect(ev.x, ev.y, fb_w - 266, 0, 74, TOP_BAR_HEIGHT)) {
+                    if (desktop_point_in_rect(ev.x, ev.y, TOP_BTN_LOGOUT_X(fb_w), 0, TOP_BTN_W_LOGOUT, TOP_BAR_HEIGHT)) {
                         user_println("[DOS DESKTOP] User Signed Out");
                         want_logout = true;
-                    } else if (desktop_point_in_rect(ev.x, ev.y, fb_w - 184, 0, 76, TOP_BAR_HEIGHT)) {
+                    } else if (desktop_point_in_rect(ev.x, ev.y, TOP_BTN_REBOOT_X(fb_w), 0, TOP_BTN_W_REBOOT, TOP_BAR_HEIGHT)) {
                         dos_reboot();
-                    } else if (desktop_point_in_rect(ev.x, ev.y, fb_w - 100, 0, 90, TOP_BAR_HEIGHT)) {
+                    } else if (desktop_point_in_rect(ev.x, ev.y, TOP_BTN_POWER_X(fb_w), 0, TOP_BTN_W_POWER, TOP_BAR_HEIGHT)) {
                         dos_poweroff();
                     }
                     continue;

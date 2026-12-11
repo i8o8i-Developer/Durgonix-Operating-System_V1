@@ -108,7 +108,7 @@ void draw_sysmon_interior(DesktopState *st) {
     uint64_t used_mib = (used_frames * mi->page_size_bytes) / (1024ULL * 1024ULL);
     uint64_t ram_pct = (mi->total_frames > 0ULL) ? ((used_frames * 100ULL) / mi->total_frames) : 0ULL;
 
-    gfx_draw_text(s, left_x + 10, card_y + 8, "PHYSICAL RAM", muted, card_bg, false, 1);
+    gfx_draw_text(s, left_x + 10, card_y + 8, (half_w < 236) ? "RAM" : "PHYSICAL RAM", muted, card_bg, false, 1);
     char ram_str[32];
     ram_str[0] = '\0';
     desktop_u64_to_dec(used_mib, num, sizeof(num)); desktop_str_append(ram_str, sizeof(ram_str), num);

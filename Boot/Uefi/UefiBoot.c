@@ -77,6 +77,18 @@ static uint64_t align_up_u64(uint64_t val, uint64_t align) {
     return (val + mask) & ~mask;
 }
 
+static bool boot_guid_equals(const EFI_GUID *a, const EFI_GUID *b) {
+    if (a->Data1 != b->Data1 || a->Data2 != b->Data2 || a->Data3 != b->Data3) {
+        return false;
+    }
+    for (size_t i = 0U; i < 8U; i++) {
+        if (a->Data4[i] != b->Data4[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool boot_cpu_enable_nx(void) {
     uint32_t eax = 0U, ebx = 0U, ecx = 0U, edx = 0U;
     __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0x80000000U));
@@ -550,6 +562,22 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *systab) {
     info->firmware_kind = FIRMWARE_UEFI_64;
     info->has_hhdm = true;
     info->hhdm_offset = DOS_HHDM_OFFSET;
+
+    /* Record ACPI 2.0 (Preferred) Or 1.0 RSDP Physical Address From UEFI Config Table. */
+    const EFI_GUID gAcpi20 = {0x8868E871U, 0xE4F1U, 0x11D3U, {0xBCU,0x22U,0x00U,0x80U,0xC7U,0x3CU,0x88U,0x81U}};
+    const EFI_GUID gAcpi10 = {0xEB9D2D30U, 0x2D88U, 0x11D3U, {0x9AU,0x16U,0x00U,0x90U,0x27U,0x3FU,0xC1U,0x4DU}};
+    if (systab->ConfigurationTable != NULL) {
+        for (uint64_t ci = 0ULL; ci < systab->NumberOfTableEntries; ci++) {
+            const EFI_CONFIGURATION_TABLE *entry = &systab->ConfigurationTable[ci];
+            if (boot_guid_equals(&entry->VendorGuid, &gAcpi20)) {
+                info->acpi_rsdp_address = (uint64_t)(uintptr_t)entry->VendorTable;
+                break;
+            }
+            if (info->acpi_rsdp_address == 0ULL && boot_guid_equals(&entry->VendorGuid, &gAcpi10)) {
+                info->acpi_rsdp_address = (uint64_t)(uintptr_t)entry->VendorTable;
+            }
+        }
+    }
 
     /* Query GOP Framebuffer If Available. */
     EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;

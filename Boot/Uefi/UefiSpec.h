@@ -222,6 +222,11 @@ typedef struct EFI_BOOT_SERVICES {
     void *CreateEventEx;
 } EFI_BOOT_SERVICES;
 
+typedef struct EFI_CONFIGURATION_TABLE {
+    EFI_GUID VendorGuid;
+    void *VendorTable;
+} EFI_CONFIGURATION_TABLE;
+
 typedef struct EFI_SYSTEM_TABLE {
     EFI_TABLE_HEADER Hdr;
     CHAR16 *FirmwareVendor;
@@ -236,7 +241,7 @@ typedef struct EFI_SYSTEM_TABLE {
     void *RuntimeServices;
     EFI_BOOT_SERVICES *BootServices;
     uint64_t NumberOfTableEntries;
-    void *ConfigurationTable;
+    EFI_CONFIGURATION_TABLE *ConfigurationTable;
 } EFI_SYSTEM_TABLE;
 
 #endif

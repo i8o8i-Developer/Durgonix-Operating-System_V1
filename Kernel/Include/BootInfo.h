@@ -59,6 +59,7 @@ typedef struct BootInformation {
     uint8_t framebuffer_red_shift;
     uint8_t framebuffer_green_shift;
     uint8_t framebuffer_blue_shift;
+    uint64_t acpi_rsdp_address;
 } BootInformation;
 
 void kernel_main(const BootInformation *boot_info);

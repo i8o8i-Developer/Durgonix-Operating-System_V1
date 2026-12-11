@@ -217,6 +217,7 @@ static void run_kernel_micro_benchmarks(void) {
 }
 #endif
 #include "VirtualMemoryTest.h"
+#include "AcpiPower.h"
 
 #include <stddef.h>
 
@@ -320,6 +321,7 @@ void kernel_main(const BootInformation *boot_info) {
     pmm_log_statistics();
 
     vmm_initialize(boot_info);
+    acpi_power_initialize(boot_info);
     vmm_run_self_tests();
 
 #ifdef DOS_TEST_FAULT_PF

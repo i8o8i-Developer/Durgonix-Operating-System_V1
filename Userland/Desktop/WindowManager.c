@@ -482,26 +482,29 @@ static void wm_render_desktop_scene(DesktopState *st) {
     desktop_str_append(sess_lbl, sizeof(sess_lbl), st->logged_in_user);
     gfx_draw_text(s, 158, 13, sess_lbl, cyan, bar_bg, false, 1);
 
-    gfx_draw_text(s, fb_w - 436, 13,
+    gfx_draw_text(s, fb_w - 420, 13,
                   st->last_net.link_up ? "NET:UP" : "NET:DOWN",
                   st->last_net.link_up ? green : muted, bar_bg, false, 1);
 
     wm_refresh_rtc_cache(st, false);
     if (st->cached_rtc[0] != '\0') {
-        gfx_draw_text(s, fb_w - 370, 13, st->cached_rtc, green, bar_bg, false, 1);
+        gfx_draw_text(s, fb_w - 348, 13, st->cached_rtc, green, bar_bg, false, 1);
     }
 
-    gfx_fill_rect(s, fb_w - 266, 5, 74, 24, gfx_rgb(s, 51U, 65U, 85U));
-    gfx_draw_rect(s, fb_w - 266, 5, 74, 24, gold);
-    gfx_draw_text(s, fb_w - 253, 13, "Logout", white, bar_bg, false, 1);
+    int32_t lx = TOP_BTN_LOGOUT_X(fb_w);
+    gfx_fill_rect(s, lx, 5, TOP_BTN_W_LOGOUT, 24, gfx_rgb(s, 51U, 65U, 85U));
+    gfx_draw_rect(s, lx, 5, TOP_BTN_W_LOGOUT, 24, gold);
+    gfx_draw_text(s, lx + 10, 13, "Logout", white, bar_bg, false, 1);
 
-    gfx_fill_rect(s, fb_w - 184, 5, 76, 24, gfx_rgb(s, 120U, 53U, 15U));
-    gfx_draw_rect(s, fb_w - 184, 5, 76, 24, gold);
-    gfx_draw_text(s, fb_w - 170, 13, "Reboot", white, bar_bg, false, 1);
+    int32_t rx = TOP_BTN_REBOOT_X(fb_w);
+    gfx_fill_rect(s, rx, 5, TOP_BTN_W_REBOOT, 24, gfx_rgb(s, 120U, 53U, 15U));
+    gfx_draw_rect(s, rx, 5, TOP_BTN_W_REBOOT, 24, gold);
+    gfx_draw_text(s, rx + 10, 13, "Reboot", white, bar_bg, false, 1);
 
-    gfx_fill_rect(s, fb_w - 100, 5, 90, 24, gfx_rgb(s, 153U, 27U, 27U));
-    gfx_draw_rect(s, fb_w - 100, 5, 90, 24, gfx_rgb(s, 248U, 113U, 113U));
-    gfx_draw_text(s, fb_w - 91, 13, "Power Off", white, bar_bg, false, 1);
+    int32_t px = TOP_BTN_POWER_X(fb_w);
+    gfx_fill_rect(s, px, 5, TOP_BTN_W_POWER, 24, gfx_rgb(s, 153U, 27U, 27U));
+    gfx_draw_rect(s, px, 5, TOP_BTN_W_POWER, 24, gfx_rgb(s, 248U, 113U, 113U));
+    gfx_draw_text(s, px + 6, 13, "Power Off", white, bar_bg, false, 1);
 
     for (uint32_t z = 0U; z < WM_WINDOW_COUNT; z++) {
         draw_window(st, st->z_order[z]);
