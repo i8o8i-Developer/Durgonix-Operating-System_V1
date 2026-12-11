@@ -222,31 +222,37 @@ void term_exec_command(DesktopState *st, bool *out_logout, bool *out_internal_sh
         } else {
             char target[TERM_CWD_MAX];
             desktop_resolve_vfs_path(st->term_cwd, arg, target, sizeof(target));
-            DosProcessStatus st_run;
-            user_memzero(&st_run, sizeof(st_run));
-            int64_t exec_rc = dos_exec(target, &st_run);
-            if (exec_rc != SYSCALL_OK || st_run.launched == 0U) {
-                term_push_line(st, "Error: ELF64 Binary Not Found Or Invalid");
+            if (user_strcmp(target, "/System/Shell.elf") == 0) {
+                term_push_line(st, "Already Inside Built-In Terminal (Use 'tty-shell' For Serial)");
+            } else if (user_strcmp(target, "/System/Desktop.elf") == 0) {
+                term_push_line(st, "Desktop Session Is Already Active");
             } else {
-                if (st_run.output_length > 0U) {
-                    term_push_multiline(st, st_run.output);
-                }
-                char line[TERM_COLS + 1U];
-                char num[24];
-                if (st_run.terminated_by_fault != 0U) {
-                    (void)user_strcpy_bounded(line, "[FAULT ISOLATED] Vector=", sizeof(line));
-                    desktop_u64_to_dec(st_run.fault_vector, num, sizeof(num));
-                    desktop_str_append(line, sizeof(line), num);
-                    desktop_str_append(line, sizeof(line), " (OS Safe)");
+                DosProcessStatus st_run;
+                user_memzero(&st_run, sizeof(st_run));
+                int64_t exec_rc = dos_exec(target, &st_run);
+                if (exec_rc != SYSCALL_OK || st_run.launched == 0U) {
+                    term_push_line(st, "Error: ELF64 Binary Not Found Or Invalid");
                 } else {
-                    (void)user_strcpy_bounded(line, "[PROCESS] PID=", sizeof(line));
-                    desktop_u64_to_dec(st_run.process_id, num, sizeof(num));
-                    desktop_str_append(line, sizeof(line), num);
-                    desktop_str_append(line, sizeof(line), " Code=");
-                    desktop_i64_to_dec(st_run.exit_code, num, sizeof(num));
-                    desktop_str_append(line, sizeof(line), num);
+                    if (st_run.output_length > 0U) {
+                        term_push_multiline(st, st_run.output);
+                    }
+                    char line[TERM_COLS + 1U];
+                    char num[24];
+                    if (st_run.terminated_by_fault != 0U) {
+                        (void)user_strcpy_bounded(line, "[FAULT ISOLATED] Vector=", sizeof(line));
+                        desktop_u64_to_dec(st_run.fault_vector, num, sizeof(num));
+                        desktop_str_append(line, sizeof(line), num);
+                        desktop_str_append(line, sizeof(line), " (OS Safe)");
+                    } else {
+                        (void)user_strcpy_bounded(line, "[PROCESS] PID=", sizeof(line));
+                        desktop_u64_to_dec(st_run.process_id, num, sizeof(num));
+                        desktop_str_append(line, sizeof(line), num);
+                        desktop_str_append(line, sizeof(line), " Code=");
+                        desktop_i64_to_dec(st_run.exit_code, num, sizeof(num));
+                        desktop_str_append(line, sizeof(line), num);
+                    }
+                    term_push_line(st, line);
                 }
-                term_push_line(st, line);
             }
         }
     } else if (user_strcmp(start, "echo") == 0) {

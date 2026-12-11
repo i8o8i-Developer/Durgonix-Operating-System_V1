@@ -75,17 +75,17 @@ static void handle_window_click(DesktopState *st, WmWindow *w, uint32_t widx, in
     if (widx == 1U && desktop_point_in_rect(ex, ey, w->x + w->w - 134, w->y + w->h - 36, 120, 26)) {
         sysmon_sample(st, true);
     } else if (widx == 2U) {
-        int32_t fx = w->x + 8;
-        int32_t fy = w->y + WM_TITLEBAR_HEIGHT + 4;
-        int32_t fiw = w->w - 16;
-        int32_t tb_y = fy + 2;
-        int32_t body_y = tb_y + 36;
-        int32_t body_h = w->h - WM_TITLEBAR_HEIGHT - 70;
-        int32_t side_w = (fiw < 540) ? 116 : 126;
-        int32_t insp_w = (fiw < 540) ? 172 : 200;
-        int32_t list_x = fx + side_w + 6;
-        int32_t list_w = fiw - side_w - insp_w - 12;
-        int32_t insp_x = list_x + list_w + 6;
+        ExplorerLayout lay;
+        explorer_compute_layout(w, &lay);
+        int32_t fx = lay.ix;
+        int32_t tb_y = lay.tb_y;
+        int32_t body_y = lay.body_y;
+        int32_t body_h = lay.body_h;
+        int32_t side_w = lay.side_w;
+        int32_t insp_w = lay.insp_w;
+        int32_t list_x = lay.list_x;
+        int32_t list_w = lay.list_w;
+        int32_t insp_x = lay.insp_x;
 
         if (desktop_point_in_rect(ex, ey, fx + 6, tb_y + 4, 44, 22)) {
             if (st->exp_hist_count > 0U) {
@@ -114,12 +114,13 @@ static void handle_window_click(DesktopState *st, WmWindow *w, uint32_t widx, in
                 if (dos_meminfo(&mi_now) == SYSCALL_OK) {
                     now_ms = mi_now.uptime_ms;
                 }
-                bool is_double = (clicked_row == st->exp_last_clicked && now_ms <= (st->exp_last_click_ms + 650ULL));
+                bool is_double = (clicked_row == st->exp_last_clicked && now_ms <= (st->exp_last_click_ms + 1200ULL));
                 st->exp_selected = clicked_row;
                 st->exp_last_clicked = clicked_row;
                 st->exp_last_click_ms = now_ms;
                 explorer_refresh_selection_preview(st);
                 if (is_double) {
+                    st->exp_last_clicked = -1;
                     explorer_open_selected(st);
                 }
             }

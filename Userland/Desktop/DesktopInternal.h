@@ -155,7 +155,22 @@ void term_push_multiline(DesktopState *st, const char *text);
 void term_exec_command(DesktopState *st, bool *out_logout, bool *out_internal_shell_exit);
 void draw_terminal_interior(DesktopState *st);
 
+typedef struct ExplorerLayout {
+    int32_t ix;
+    int32_t iy;
+    int32_t iw;
+    int32_t tb_y;
+    int32_t body_y;
+    int32_t body_h;
+    int32_t side_w;
+    int32_t insp_w;
+    int32_t list_x;
+    int32_t list_w;
+    int32_t insp_x;
+} ExplorerLayout;
+
 /* File Explorer Application (FileExplorerApp.c). */
+void explorer_compute_layout(const WmWindow *win, ExplorerLayout *out);
 void explorer_refresh_selection_preview(DesktopState *st);
 void explorer_navigate(DesktopState *st, const char *path, bool record_hist);
 void explorer_open_selected(DesktopState *st);

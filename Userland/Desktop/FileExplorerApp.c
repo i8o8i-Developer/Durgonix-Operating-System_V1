@@ -1,9 +1,23 @@
 #include "DesktopInternal.h"
 
+void explorer_compute_layout(const WmWindow *win, ExplorerLayout *out) {
+    out->ix = win->x + 8;
+    out->iy = win->y + WM_TITLEBAR_HEIGHT + 4;
+    out->iw = win->w - 16;
+    out->tb_y = out->iy + 2;
+    out->body_y = out->tb_y + 36;
+    out->body_h = win->h - WM_TITLEBAR_HEIGHT - 70;
+    out->side_w = (out->iw < 540) ? 116 : 126;
+    out->insp_w = (out->iw < 540) ? 172 : 200;
+    out->list_x = out->ix + out->side_w + 6;
+    out->list_w = out->iw - out->side_w - out->insp_w - 12;
+    out->insp_x = out->list_x + out->list_w + 6;
+}
+
 void explorer_refresh_selection_preview(DesktopState *st) {
     st->exp_preview[0] = '\0';
     if (st->exp_selected < 0 || (int64_t)st->exp_selected >= st->exp_count) {
-        (void)user_strcpy_bounded(st->exp_preview, "Select A File Or Folder", sizeof(st->exp_preview));
+        (void)user_strcpy_bounded(st->exp_preview, "Select File Or Dir", sizeof(st->exp_preview));
         return;
     }
     const DosDirEntry *ent = &st->exp_entries[st->exp_selected];
@@ -11,13 +25,17 @@ void explorer_refresh_selection_preview(DesktopState *st) {
     desktop_resolve_vfs_path(st->exp_dir, ent->name, full_path, sizeof(full_path));
 
     if (ent->node_type == DOS_USER_NODE_DIR) {
-        (void)user_strcpy_bounded(st->exp_preview, "Directory In DFS V1\nDouble-Click Or Click\n'Open Folder' To Browse.", sizeof(st->exp_preview));
+        (void)user_strcpy_bounded(st->exp_preview, "DFS V1 Folder\nDouble-Click Or\nClick Open Folder.", sizeof(st->exp_preview));
+    } else if (user_strcmp(full_path, "/System/Shell.elf") == 0) {
+        (void)user_strcpy_bounded(st->exp_preview, "Serial CLI Shell\nOpens Built-In\nDOS Terminal App.", sizeof(st->exp_preview));
+    } else if (user_strcmp(full_path, "/System/Desktop.elf") == 0) {
+        (void)user_strcpy_bounded(st->exp_preview, "Graphical Desktop\nSession Already\nRunning.", sizeof(st->exp_preview));
     } else if (desktop_str_ends_with(ent->name, ".elf")) {
-        (void)user_strcpy_bounded(st->exp_preview, "ELF64 Ring-3 Binary\nClick 'Run Program' Or\nDouble-Click To Execute.", sizeof(st->exp_preview));
+        (void)user_strcpy_bounded(st->exp_preview, "ELF64 Ring-3 App\nDouble-Click Or\nClick Run Program.", sizeof(st->exp_preview));
     } else {
         int64_t got = dos_fs_read(full_path, st->exp_preview, sizeof(st->exp_preview) - 1U);
         if (got <= 0LL) {
-            (void)user_strcpy_bounded(st->exp_preview, "(Empty Or Binary File)", sizeof(st->exp_preview));
+            (void)user_strcpy_bounded(st->exp_preview, "(Empty Or Binary)", sizeof(st->exp_preview));
         } else {
             st->exp_preview[(size_t)got] = '\0';
         }
@@ -77,6 +95,16 @@ void explorer_open_selected(DesktopState *st) {
     }
 
     if (desktop_str_ends_with(ent->name, ".elf")) {
+        if (user_strcmp(full_path, "/System/Shell.elf") == 0) {
+            wm_bring_to_front(st, 0U);
+            (void)user_strcpy_bounded(st->exp_status, "Opened Built-In DOS Terminal", sizeof(st->exp_status));
+            return;
+        }
+        if (user_strcmp(full_path, "/System/Desktop.elf") == 0) {
+            (void)user_strcpy_bounded(st->exp_status, "Desktop Session Already Active", sizeof(st->exp_status));
+            return;
+        }
+
         DosProcessStatus st_run;
         user_memzero(&st_run, sizeof(st_run));
         int64_t exec_rc = dos_exec(full_path, &st_run);
@@ -119,9 +147,19 @@ void draw_files_interior(DesktopState *st) {
         return;
     }
     DosGfxSurface *s = &st->gfx;
-    int32_t ix = win->x + 8;
-    int32_t iy = win->y + WM_TITLEBAR_HEIGHT + 4;
-    int32_t iw = win->w - 16;
+    ExplorerLayout lay;
+    explorer_compute_layout(win, &lay);
+    int32_t ix = lay.ix;
+    int32_t iy = lay.iy;
+    int32_t iw = lay.iw;
+    int32_t tb_y = lay.tb_y;
+    int32_t body_y = lay.body_y;
+    int32_t body_h = lay.body_h;
+    int32_t side_w = lay.side_w;
+    int32_t insp_w = lay.insp_w;
+    int32_t list_x = lay.list_x;
+    int32_t list_w = lay.list_w;
+    int32_t insp_x = lay.insp_x;
 
     uint32_t win_bg = gfx_rgb(s, 20U, 27U, 38U);
     uint32_t bar_bg = gfx_rgb(s, 14U, 20U, 29U);
@@ -137,7 +175,6 @@ void draw_files_interior(DesktopState *st) {
 
     gfx_fill_rect(s, win->x + 4, iy, win->w - 8, win->h - WM_TITLEBAR_HEIGHT - 4, win_bg);
 
-    int32_t tb_y = iy + 2;
     gfx_fill_rect(s, ix, tb_y, iw, 30, bar_bg);
     gfx_draw_rect(s, ix, tb_y, iw, 30, border);
 
@@ -161,14 +198,6 @@ void draw_files_interior(DesktopState *st) {
     (void)user_strcpy_bounded(addr_txt, "DFS:", sizeof(addr_txt));
     desktop_str_append(addr_txt, sizeof(addr_txt), st->exp_dir);
     gfx_draw_text(s, addr_x + 8, tb_y + 11, addr_txt, gold, bar_bg, false, 1);
-
-    int32_t body_y = tb_y + 36;
-    int32_t body_h = win->h - WM_TITLEBAR_HEIGHT - 70;
-    int32_t side_w = (iw < 540) ? 116 : 126;
-    int32_t insp_w = (iw < 540) ? 172 : 200;
-    int32_t list_x = ix + side_w + 6;
-    int32_t list_w = iw - side_w - insp_w - 12;
-    int32_t insp_x = list_x + list_w + 6;
 
     gfx_fill_rect(s, ix, body_y, side_w, body_h, pane_bg);
     gfx_draw_rect(s, ix, body_y, side_w, body_h, border);
@@ -267,7 +296,7 @@ void draw_files_interior(DesktopState *st) {
         if (max_meta > sizeof(meta)) {
             max_meta = sizeof(meta);
         }
-        (void)user_strcpy_bounded(meta, "Inode ", sizeof(meta));
+        (void)user_strcpy_bounded(meta, "ID ", sizeof(meta));
         desktop_u64_to_dec(sel_ent->inode_id, num, sizeof(num)); desktop_str_append(meta, sizeof(meta), num);
         if (sel_ent->node_type != DOS_USER_NODE_DIR) {
             desktop_str_append(meta, sizeof(meta), " | ");
