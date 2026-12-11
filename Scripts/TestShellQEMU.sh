@@ -175,8 +175,11 @@ if [ "${MODE}" = "reboot" ]; then
 fi
 
 send_command "help" "\[DOS DESKTOP\] Terminal Command Executed: help"
-send_command "run /System/HelloUser.elf" "\[DOS DESKTOP\] Terminal Command Executed: run"
-send_command "cli" "\[DOS SHELL\] Type 'help' For Commands\."
+send_command "cat Readme.txt" "\[DOS DESKTOP\] Terminal Command Executed: cat"
+send_command "cd System" "\[DOS DESKTOP\] Terminal Command Executed: cd"
+send_command "run HelloUser.elf" "\[DOS DESKTOP\] Terminal Command Executed: run"
+send_command "cd /" "\[DOS DESKTOP\] Terminal Command Executed: cd"
+send_command "tty-shell" "\[DOS SHELL\] Type 'help' For Commands\."
 
 send_command "help" "\[DOS SHELL\] Built-In Commands:"
 send_command "clear" "\[DOS SHELL\] Screen Cleared"
