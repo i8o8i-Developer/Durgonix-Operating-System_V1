@@ -880,20 +880,26 @@ static void draw_terminal_interior(DesktopState *st) {
     gfx_fill_rect(s, ix, iy, iw, ih, term_bg);
     gfx_draw_rect(s, ix, iy, iw, ih, gfx_rgb(s, 40U, 56U, 80U));
 
-    for (uint32_t row = 0U; row < st->term_count; row++) {
+    uint32_t max_vis_cols = (iw > 24) ? (uint32_t)((iw - 16) / 8) : 10U;
+    uint32_t max_vis_rows = (ih > 36) ? (uint32_t)((ih - 28) / 16) : 4U;
+    uint32_t start_row = (st->term_count > max_vis_rows) ? (st->term_count - max_vis_rows) : 0U;
+
+    for (uint32_t row = start_row; row < st->term_count; row++) {
         const char *txt = st->term_lines[row];
+        char vis[TERM_COLS + 1U];
+        (void)user_strcpy_bounded(vis, txt, (max_vis_cols + 1U < sizeof(vis)) ? (max_vis_cols + 1U) : sizeof(vis));
         uint32_t fg = text_fg;
         if (user_strncmp(txt, "Error:", 6U) == 0 || user_strncmp(txt, "[FAULT", 6U) == 0) {
             fg = err_fg;
         } else if (user_strncmp(txt, "dos@durgonix:", 13U) == 0 || user_strncmp(txt, "[PROCESS]", 9U) == 0) {
             fg = ok_fg;
         }
-        gfx_draw_text(s, ix + 8, iy + 8 + ((int32_t)row * 16), txt, fg, term_bg, false, 1);
+        gfx_draw_text(s, ix + 8, iy + 8 + ((int32_t)(row - start_row) * 16), vis, fg, term_bg, false, 1);
     }
 
     char prompt_str[48];
     build_prompt_string(st, prompt_str, sizeof(prompt_str));
-    int32_t py = iy + 8 + ((int32_t)st->term_count * 16);
+    int32_t py = iy + 8 + ((int32_t)(st->term_count - start_row) * 16);
     if (py + 12 < (iy + ih)) {
         gfx_draw_text(s, ix + 8, py, prompt_str, prompt_fg, term_bg, false, 1);
         int32_t input_x = ix + 8 + ((int32_t)user_strlen(prompt_str) * 8);
@@ -1024,8 +1030,11 @@ static void draw_sysmon_interior(DesktopState *st) {
     gfx_draw_text(s, right_x + 10, card_y + 48, tx_line, cyan, card_bg, false, 1);
 
     /* Full-Width Bottom Telemetry Card: Kernel Heap + Live Activity Graph. */
-    int32_t c2_y = iy + 104;
-    int32_t c2_h = 122;
+    int32_t c2_y = iy + 102;
+    int32_t c2_h = win->h - WM_TITLEBAR_HEIGHT - 148;
+    if (c2_h < 96) {
+        c2_h = 96;
+    }
     gfx_fill_rect(s, ix, c2_y, iw, c2_h, card_bg);
     gfx_draw_rect(s, ix, c2_y, iw, c2_h, card_border);
 
@@ -1033,7 +1042,7 @@ static void draw_sysmon_interior(DesktopState *st) {
     uint64_t heap_tot_kib = mi->heap_total_bytes / 1024ULL;
     uint64_t heap_pct = (mi->heap_total_bytes > 0ULL) ? ((mi->heap_used_bytes * 100ULL) / mi->heap_total_bytes) : 0ULL;
 
-    gfx_draw_text(s, ix + 10, c2_y + 8, "KERNEL HEAP & LIVE UTILIZATION GRAPH", muted, card_bg, false, 1);
+    gfx_draw_text(s, ix + 10, c2_y + 8, (iw < 520) ? "KERNEL HEAP GRAPH" : "KERNEL HEAP & LIVE UTILIZATION GRAPH", muted, card_bg, false, 1);
     char heap_str[40];
     heap_str[0] = '\0';
     u64_to_dec(heap_used_kib, num, sizeof(num)); str_append(heap_str, sizeof(heap_str), num);
@@ -1054,9 +1063,9 @@ static void draw_sysmon_interior(DesktopState *st) {
     gfx_draw_rect(s, ix + 10, c2_y + 23, bar_w, 8, card_border);
 
     int32_t chart_x = ix + 10;
-    int32_t chart_y = c2_y + 40;
+    int32_t chart_y = c2_y + 38;
     int32_t chart_w = bar_w;
-    int32_t chart_h = 72;
+    int32_t chart_h = c2_h - 46;
     gfx_fill_rect(s, chart_x, chart_y, chart_w, chart_h, chart_bg);
     gfx_draw_line(s, chart_x, chart_y + (chart_h / 2), chart_x + chart_w - 1, chart_y + (chart_h / 2), gfx_rgb(s, 22U, 32U, 46U));
     gfx_draw_line(s, chart_x, chart_y + (chart_h / 4), chart_x + chart_w - 1, chart_y + (chart_h / 4), gfx_rgb(s, 18U, 26U, 38U));
@@ -1086,9 +1095,9 @@ static void draw_sysmon_interior(DesktopState *st) {
     }
 
     /* Footer: Auto-Refresh Status + Refresh Button. */
-    gfx_draw_text(s, ix, iy + 236, "Auto-Refresh: 1s Active  |  Green=Heap  Cyan=RAM", muted, win_bg, false, 1);
+    gfx_draw_text(s, ix, win->y + win->h - 26, (iw < 520) ? "Auto-Refresh: 1s" : "Auto-Refresh: 1s Active  |  Green=Heap  Cyan=RAM", muted, win_bg, false, 1);
     int32_t bx = win->x + win->w - 134;
-    int32_t by = win->y + win->h - 36;
+    int32_t by = win->y + win->h - 34;
     gfx_fill_rect(s, bx, by, 120, 26, gfx_rgb(s, 37U, 99U, 235U));
     gfx_draw_rect(s, bx, by, 120, 26, cyan);
     gfx_draw_text(s, bx + 32, by + 9, "Refresh", white, win_bg, false, 1);
@@ -1149,8 +1158,8 @@ static void draw_files_interior(DesktopState *st) {
     /* Main Split Body Below Toolbar. */
     int32_t body_y = tb_y + 36;
     int32_t body_h = win->h - WM_TITLEBAR_HEIGHT - 70;
-    int32_t side_w = 116;
-    int32_t insp_w = 198;
+    int32_t side_w = (iw < 540) ? 98 : 116;
+    int32_t insp_w = (iw < 540) ? 164 : 198;
     int32_t list_x = ix + side_w + 6;
     int32_t list_w = iw - side_w - insp_w - 12;
     int32_t insp_x = list_x + list_w + 6;
@@ -1177,8 +1186,11 @@ static void draw_files_interior(DesktopState *st) {
     gfx_fill_rect(s, list_x, body_y, list_w, body_h, pane_bg);
     gfx_draw_rect(s, list_x, body_y, list_w, body_h, border);
     gfx_fill_rect(s, list_x + 1, body_y + 1, list_w - 2, 22, bar_bg);
+    bool show_type_col = (list_w >= 250);
     gfx_draw_text(s, list_x + 26, body_y + 8, "Name", muted, bar_bg, false, 1);
-    gfx_draw_text(s, list_x + list_w - 102, body_y + 8, "Type", muted, bar_bg, false, 1);
+    if (show_type_col) {
+        gfx_draw_text(s, list_x + list_w - 102, body_y + 8, "Type", muted, bar_bg, false, 1);
+    }
     gfx_draw_text(s, list_x + list_w - 50, body_y + 8, "Size", muted, bar_bg, false, 1);
     gfx_draw_line(s, list_x, body_y + 23, list_x + list_w - 1, body_y + 23, border);
 
@@ -1199,13 +1211,16 @@ static void draw_files_interior(DesktopState *st) {
         }
 
         char short_name[20];
-        (void)user_strcpy_bounded(short_name, ent->name, sizeof(short_name));
+        size_t max_name = show_type_col ? 18U : 16U;
+        (void)user_strcpy_bounded(short_name, ent->name, max_name);
         gfx_draw_text(s, list_x + 26, ry + 8, short_name, white, pane_bg, false, 1);
 
-        const char *kind = (ent->node_type == DOS_USER_NODE_DIR) ? "DIR"
-                         : (str_ends_with(ent->name, ".elf") ? "ELF64" : "TEXT");
-        gfx_draw_text(s, list_x + list_w - 102, ry + 8, kind,
-                      (ent->node_type == DOS_USER_NODE_DIR) ? gold : cyan, pane_bg, false, 1);
+        if (show_type_col) {
+            const char *kind = (ent->node_type == DOS_USER_NODE_DIR) ? "DIR"
+                             : (str_ends_with(ent->name, ".elf") ? "ELF64" : "TEXT");
+            gfx_draw_text(s, list_x + list_w - 102, ry + 8, kind,
+                          (ent->node_type == DOS_USER_NODE_DIR) ? gold : cyan, pane_bg, false, 1);
+        }
 
         char sz[16];
         if (ent->node_type == DOS_USER_NODE_DIR) {
@@ -1232,7 +1247,8 @@ static void draw_files_interior(DesktopState *st) {
         }
 
         char iname[20];
-        (void)user_strcpy_bounded(iname, sel_ent->name, sizeof(iname));
+        size_t max_iname = (insp_w < 180) ? 14U : sizeof(iname);
+        (void)user_strcpy_bounded(iname, sel_ent->name, max_iname);
         gfx_draw_text(s, insp_x + 50, body_y + 32, iname, white, pane_bg, false, 1);
 
         char meta[24];
@@ -1256,6 +1272,10 @@ static void draw_files_interior(DesktopState *st) {
         gfx_draw_rect(s, pv_x, pv_y, pv_w, pv_h, border);
 
         char line_buf[22];
+        size_t max_pv_chars = (pv_w > 20) ? (size_t)((pv_w - 12) / 8) : 14U;
+        if (max_pv_chars >= sizeof(line_buf)) {
+            max_pv_chars = sizeof(line_buf) - 1U;
+        }
         int32_t p_row = 0;
         size_t lpos = 0U;
         for (size_t pidx = 0U; st->exp_preview[pidx] != '\0' && p_row < 7; pidx++) {
@@ -1263,7 +1283,7 @@ static void draw_files_interior(DesktopState *st) {
             if (pch == '\r') {
                 continue;
             }
-            if (pch == '\n' || lpos >= 21U) {
+            if (pch == '\n' || lpos >= max_pv_chars) {
                 line_buf[lpos] = '\0';
                 gfx_draw_text(s, pv_x + 6, pv_y + 8 + (p_row * 16), line_buf, white, pane_bg, false, 1);
                 p_row++;
@@ -1986,7 +2006,7 @@ static void bring_to_front(DesktopState *st, uint32_t win_idx) {
 }
 
 static bool verify_rendered_pixels(const DesktopState *st) {
-    uint32_t bg_sample = gfx_get_pixel(&st->gfx, 12, 700);
+    uint32_t bg_sample = gfx_get_pixel(&st->gfx, 12, (int32_t)st->gfx.fb.height - 84);
     uint32_t top_sample = gfx_get_pixel(&st->gfx, 16, 13);
     uint32_t term_sample = gfx_get_pixel(&st->gfx, st->windows[0].x + 20, st->windows[0].y + 44);
     if (bg_sample == top_sample && bg_sample == term_sample) {
@@ -2037,10 +2057,22 @@ int64_t user_main(void) {
         st->selected_icon = -1;
         st->exp_last_clicked = -1;
 
-        st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal", .open = true, .x = 116, .y = 48, .w = 504, .h = 668};
-        st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true, .x = 634, .y = 48, .w = 624, .h = 300};
-        st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer", .open = true, .x = 634, .y = 360, .w = 624, .h = 356};
-        st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .x = 340, .y = 170, .w = 500, .h = 300};
+        int32_t work_h = fb_h - TOP_BAR_HEIGHT - 84;
+        int32_t desk_x = 108;
+        int32_t avail_w = fb_w - desk_x - 16;
+        int32_t gap = 12;
+        int32_t term_w = (avail_w * 43) / 100;
+        int32_t right_x = desk_x + term_w + gap;
+        int32_t right_w = avail_w - term_w - gap;
+        int32_t sys_h = (work_h < 660) ? 284 : 300;
+        int32_t exp_h = work_h - sys_h - gap;
+        int32_t net_w = (fb_w < 1100) ? 460 : 500;
+        int32_t net_h = (fb_h < 780) ? 280 : 300;
+
+        st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal",   .open = true,  .x = desk_x,  .y = 46,               .w = term_w,  .h = work_h};
+        st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true,  .x = right_x, .y = 46,               .w = right_w, .h = sys_h};
+        st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer",  .open = true,  .x = right_x, .y = 46 + sys_h + gap, .w = right_w, .h = exp_h};
+        st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .x = (fb_w - net_w) / 2, .y = (fb_h - net_h) / 2, .w = net_w, .h = net_h};
 
         st->z_order[0] = 3U;
         st->z_order[1] = 2U;
@@ -2195,8 +2227,8 @@ int64_t user_main(void) {
                     int32_t tb_y = fy + 2;
                     int32_t body_y = tb_y + 36;
                     int32_t body_h = w->h - WM_TITLEBAR_HEIGHT - 70;
-                    int32_t side_w = 116;
-                    int32_t insp_w = 198;
+                    int32_t side_w = (fiw < 540) ? 98 : 116;
+                    int32_t insp_w = (fiw < 540) ? 164 : 198;
                     int32_t list_x = fx + side_w + 6;
                     int32_t list_w = fiw - side_w - insp_w - 12;
                     int32_t insp_x = list_x + list_w + 6;

@@ -4,6 +4,7 @@
 #include "Pci.h"
 #include "PhysicalMemoryManager.h"
 #include "Serial.h"
+#include "Timer.h"
 #include "VirtualMemoryManager.h"
 
 #include <stdbool.h>
@@ -43,9 +44,14 @@
 #define E1000_REG_RAL0          0x5400U
 #define E1000_REG_RAH0          0x5404U
 
+#define E1000_CTRL_FD           (1U << 0U)
+#define E1000_CTRL_LRST         (1U << 3U)
 #define E1000_CTRL_ASDE         (1U << 5U)
 #define E1000_CTRL_SLU          (1U << 6U)
+#define E1000_CTRL_ILOS         (1U << 7U)
+#define E1000_CTRL_FRCSPD       (1U << 11U)
 #define E1000_CTRL_RST          (1U << 26U)
+#define E1000_CTRL_PHY_RST      (1U << 31U)
 #define E1000_STATUS_LU         (1U << 1U)
 
 #define E1000_RCTL_EN           (1U << 1U)
@@ -166,8 +172,15 @@ static void write_mac_filter(const uint8_t mac[NET_MAC_ADDR_LEN]) {
     mmio_write32(E1000_REG_RAH0, rah);
 }
 
+static void e1000_refresh_link(void) {
+    if (g_mmio_base != NULL) {
+        g_e1000_dev.link_up = (mmio_read32(E1000_REG_STATUS) & E1000_STATUS_LU) != 0U;
+    }
+}
+
 static DriverStatus e1000_transmit(NetDevice *dev, const uint8_t *frame, size_t length) {
     (void)dev;
+    e1000_refresh_link();
     if (frame == NULL || length == 0U || length > NET_MAX_FRAME_SIZE) {
         return DRIVER_STATUS_INVALID_ARG;
     }
@@ -211,6 +224,7 @@ static DriverStatus e1000_transmit(NetDevice *dev, const uint8_t *frame, size_t 
 
 static bool e1000_poll_receive(NetDevice *dev, uint8_t *out_frame, size_t max_len, size_t *out_len) {
     (void)dev;
+    e1000_refresh_link();
     volatile E1000RxDesc *desc = &g_rx_descs[g_rx_cur];
     if ((desc->status & E1000_RXD_STAT_DD) == 0U) {
         return false;
@@ -373,7 +387,10 @@ DriverStatus e1000_driver_init(void) {
     mmio_write32(E1000_REG_TDT, 0U);
     g_tx_cur = 0U;
 
-    mmio_write32(E1000_REG_CTRL, mmio_read32(E1000_REG_CTRL) | E1000_CTRL_ASDE | E1000_CTRL_SLU);
+    uint32_t ctrl = mmio_read32(E1000_REG_CTRL);
+    ctrl &= ~(E1000_CTRL_LRST | E1000_CTRL_ILOS | E1000_CTRL_FRCSPD | E1000_CTRL_PHY_RST);
+    ctrl |= E1000_CTRL_FD | E1000_CTRL_ASDE | E1000_CTRL_SLU;
+    mmio_write32(E1000_REG_CTRL, ctrl);
     mmio_write32(E1000_REG_RCTL,
                  E1000_RCTL_EN | E1000_RCTL_BAM | E1000_RCTL_UPE | E1000_RCTL_MPE |
                  E1000_RCTL_BSIZE_2048 | E1000_RCTL_SECRC);
@@ -382,8 +399,15 @@ DriverStatus e1000_driver_init(void) {
                  (0x0FU << E1000_TCTL_CT_SHIFT) | (0x3FU << E1000_TCTL_COLD_SHIFT));
     mmio_write32(E1000_REG_TIPG, 0x00602006U);
 
-    uint32_t status_reg = mmio_read32(E1000_REG_STATUS);
-    bool link_up = (status_reg & E1000_STATUS_LU) != 0U;
+    uint64_t wait_start = timer_get_uptime_ms();
+    bool link_up = false;
+    while ((timer_get_uptime_ms() - wait_start) < 600ULL) {
+        if ((mmio_read32(E1000_REG_STATUS) & E1000_STATUS_LU) != 0U) {
+            link_up = true;
+            break;
+        }
+        __asm__ volatile("pause");
+    }
 
     g_e1000_dev.name = g_is_e1000e ? "Intel E1000E (82574L)" : "Intel E1000 (82540EM)";
     g_e1000_dev.mtu = NET_MTU_DEFAULT;
