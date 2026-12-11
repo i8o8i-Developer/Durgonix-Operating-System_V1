@@ -327,6 +327,7 @@ static int64_t handle_sys_fs_list(const ActiveUserProcess *proc,
     }
 
     DosDirEntry *u_entries = (DosDirEntry *)(uintptr_t)user_entries_ptr;
+    size_t base_len = cstr_bounded_length(kernel_path, sizeof(kernel_path));
     for (size_t i = 0U; i < entry_count; i++) {
         memzero(&u_entries[i], sizeof(u_entries[i]));
         u_entries[i].inode_id = kentries[i].inode_id;
@@ -334,6 +335,24 @@ static int64_t handle_sys_fs_list(const ActiveUserProcess *proc,
             ? DOS_USER_NODE_DIR
             : DOS_USER_NODE_FILE;
         (void)cstr_copy_bounded(u_entries[i].name, kentries[i].name, sizeof(u_entries[i].name));
+
+        char child_path[VFS_MAX_PATH_LEN];
+        (void)cstr_copy_bounded(child_path, kernel_path, sizeof(child_path));
+        if (base_len > 1U && (base_len + 1U) < sizeof(child_path)) {
+            child_path[base_len] = '/';
+            child_path[base_len + 1U] = '\0';
+        }
+        size_t cur_len = cstr_bounded_length(child_path, sizeof(child_path));
+        size_t name_idx = 0U;
+        while (kentries[i].name[name_idx] != '\0' && (cur_len + 1U) < sizeof(child_path)) {
+            child_path[cur_len++] = kentries[i].name[name_idx++];
+        }
+        child_path[cur_len] = '\0';
+
+        VfsNodeInfo child_info;
+        if (vfs_stat(child_path, &child_info) == VFS_OK) {
+            u_entries[i].size_bytes = (uint32_t)child_info.size_bytes;
+        }
     }
 
     kfree(kentries);

@@ -78,7 +78,7 @@ typedef struct DosProcessStatus {
 typedef struct DosDirEntry {
     uint64_t inode_id;
     uint32_t node_type;
-    uint32_t reserved;
+    uint32_t size_bytes;
     char name[DOS_USER_NAME_MAX];
 } DosDirEntry;
 

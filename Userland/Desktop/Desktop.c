@@ -2,20 +2,24 @@
 #include "DosGfx.h"
 #include "DosUserRuntime.h"
 
-#define WM_WINDOW_COUNT     3U
+#define WM_WINDOW_COUNT     4U
 #define WM_TITLEBAR_HEIGHT  28
 #define TOP_BAR_HEIGHT      34
 #define DOCK_BAR_HEIGHT     48
-#define DOCK_ITEM_COUNT     4U
+#define DOCK_ITEM_COUNT     5U
+#define DESKTOP_ICON_COUNT  4U
 
-#define TERM_ROWS           34U
-#define TERM_COLS           84U
-#define TERM_INPUT_MAX      120U
+#define TERM_ROWS           36U
+#define TERM_COLS           58U
+#define TERM_INPUT_MAX      110U
 #define TERM_CWD_MAX        128U
 #define CURSOR_W            12
 #define CURSOR_H            16
 
 #define SYSMON_HISTORY_LEN  32U
+#define EXP_MAX_ENTRIES     10U
+#define EXP_HIST_MAX        8U
+#define EXP_PREVIEW_MAX     220U
 
 #define ANIM_STAGE_W        420
 #define ANIM_STAGE_H        260
@@ -38,12 +42,23 @@ typedef struct DockButton {
     const char *label;
 } DockButton;
 
+typedef struct DesktopIcon {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    uint32_t target_win;
+    const char *label;
+} DesktopIcon;
+
 typedef struct DesktopState {
     DosGfxSurface gfx;
     WmWindow windows[WM_WINDOW_COUNT];
     uint32_t z_order[WM_WINDOW_COUNT];
     uint32_t active_window;
     DockButton dock[DOCK_ITEM_COUNT];
+    DesktopIcon icons[DESKTOP_ICON_COUNT];
+    int32_t selected_icon;
 
     /* Interactive Mouse Cursor With Patch Restoration For Flicker-Free Movement. */
     int32_t cursor_x;
@@ -69,9 +84,20 @@ typedef struct DesktopState {
     DosMemInfo last_mem;
     DosNetInfo last_net;
 
-    /* DFS V1 Explorer State. */
-    char explorer_dir[TERM_CWD_MAX];
-    char last_file_status[72];
+    /* Real File Explorer State. */
+    char exp_dir[TERM_CWD_MAX];
+    char exp_hist[EXP_HIST_MAX][TERM_CWD_MAX];
+    uint32_t exp_hist_count;
+    DosDirEntry exp_entries[EXP_MAX_ENTRIES];
+    int64_t exp_count;
+    int32_t exp_selected;
+    int32_t exp_last_clicked;
+    uint64_t exp_last_click_ms;
+    char exp_preview[EXP_PREVIEW_MAX];
+    char exp_status[72];
+
+    /* Network Center Diagnostic Status. */
+    char net_status_line[72];
 
     uint32_t routed_events;
     uint32_t terminal_commands;
@@ -138,11 +164,34 @@ static void i64_to_dec(int64_t val, char *buf, size_t cap) {
 
 static void str_append(char *dst, size_t cap, const char *src) {
     size_t len = user_strlen(dst);
-    size_t idx = 0U;
-    while (src[idx] != '\0' && (len + 1U) < cap) {
-        dst[len++] = src[idx++];
+    size_t pos = 0U;
+    while (src[pos] != '\0' && (len + 1U) < cap) {
+        dst[len++] = src[pos++];
     }
     dst[len] = '\0';
+}
+
+static bool str_ends_with(const char *str, const char *suffix) {
+    size_t sl = user_strlen(str);
+    size_t sufl = user_strlen(suffix);
+    if (sl < sufl) {
+        return false;
+    }
+    return user_strcmp(str + (sl - sufl), suffix) == 0;
+}
+
+static void format_size_short(uint32_t bytes, char *buf, size_t cap) {
+    char num[16];
+    buf[0] = '\0';
+    if (bytes < 1024U) {
+        u64_to_dec((uint64_t)bytes, num, sizeof(num));
+        str_append(buf, cap, num);
+        str_append(buf, cap, " B");
+    } else {
+        u64_to_dec((uint64_t)((bytes + 512U) / 1024U), num, sizeof(num));
+        str_append(buf, cap, num);
+        str_append(buf, cap, " KB");
+    }
 }
 
 static void ipv4_to_str(uint32_t ip, char *buf, size_t cap) {
@@ -275,6 +324,88 @@ static void cursor_draw(DesktopState *st) {
     st->cursor_saved = true;
 }
 
+/* -------------------- Miniature Vector Icons -------------------- */
+
+static void draw_folder_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale) {
+    uint32_t tab = gfx_rgb(s, 217U, 119U, 6U);
+    uint32_t body = gfx_rgb(s, 251U, 191U, 36U);
+    uint32_t edge = gfx_rgb(s, 146U, 64U, 14U);
+    if (scale == 1) {
+        gfx_fill_rect(s, x + 1, y + 1, 5, 3, tab);
+        gfx_fill_rect(s, x + 1, y + 3, 12, 8, body);
+        gfx_draw_rect(s, x + 1, y + 3, 12, 8, edge);
+    } else {
+        gfx_fill_rect(s, x + 2, y + 2, 12, 5, tab);
+        gfx_fill_rect(s, x + 2, y + 6, 28, 18, body);
+        gfx_draw_rect(s, x + 2, y + 6, 28, 18, edge);
+        gfx_draw_line(s, x + 3, y + 8, x + 28, y + 8, gfx_rgb(s, 253U, 230U, 138U));
+    }
+}
+
+static void draw_elf_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale) {
+    uint32_t bg = gfx_rgb(s, 16U, 42U, 44U);
+    uint32_t bar = gfx_rgb(s, 16U, 185U, 129U);
+    uint32_t border = gfx_rgb(s, 52U, 211U, 153U);
+    if (scale == 1) {
+        gfx_fill_rect(s, x + 1, y + 1, 12, 10, bg);
+        gfx_fill_rect(s, x + 1, y + 1, 12, 3, bar);
+        gfx_draw_rect(s, x + 1, y + 1, 12, 10, border);
+    } else {
+        gfx_fill_rect(s, x + 2, y + 2, 28, 22, bg);
+        gfx_fill_rect(s, x + 2, y + 2, 28, 6, bar);
+        gfx_draw_rect(s, x + 2, y + 2, 28, 22, border);
+        gfx_draw_text(s, x + 6, y + 12, "ELF", border, bg, false, 1);
+    }
+}
+
+static void draw_doc_icon(DosGfxSurface *s, int32_t x, int32_t y, int32_t scale) {
+    uint32_t bg = gfx_rgb(s, 226U, 232U, 240U);
+    uint32_t line_col = gfx_rgb(s, 100U, 116U, 139U);
+    uint32_t edge = gfx_rgb(s, 148U, 163U, 184U);
+    if (scale == 1) {
+        gfx_fill_rect(s, x + 2, y + 1, 10, 11, bg);
+        gfx_draw_rect(s, x + 2, y + 1, 10, 11, edge);
+        gfx_draw_line(s, x + 4, y + 4, x + 9, y + 4, line_col);
+        gfx_draw_line(s, x + 4, y + 7, x + 9, y + 7, line_col);
+    } else {
+        gfx_fill_rect(s, x + 5, y + 2, 22, 24, bg);
+        gfx_draw_rect(s, x + 5, y + 2, 22, 24, edge);
+        gfx_draw_line(s, x + 9, y + 8, x + 22, y + 8, line_col);
+        gfx_draw_line(s, x + 9, y + 13, x + 22, y + 13, line_col);
+        gfx_draw_line(s, x + 9, y + 18, x + 18, y + 18, line_col);
+    }
+}
+
+static void draw_term_icon(DosGfxSurface *s, int32_t x, int32_t y) {
+    uint32_t bg = gfx_rgb(s, 10U, 15U, 24U);
+    uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
+    uint32_t edge = gfx_rgb(s, 96U, 165U, 250U);
+    gfx_fill_rect(s, x + 2, y + 2, 28, 22, bg);
+    gfx_draw_rect(s, x + 2, y + 2, 28, 22, edge);
+    gfx_draw_text(s, x + 6, y + 9, ">_", green, bg, false, 1);
+}
+
+static void draw_mon_icon(DosGfxSurface *s, int32_t x, int32_t y) {
+    uint32_t bg = gfx_rgb(s, 15U, 23U, 42U);
+    uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
+    uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
+    gfx_fill_rect(s, x + 2, y + 2, 28, 22, bg);
+    gfx_draw_rect(s, x + 2, y + 2, 28, 22, cyan);
+    gfx_draw_line(s, x + 5, y + 17, x + 11, y + 11, green);
+    gfx_draw_line(s, x + 11, y + 11, x + 16, y + 15, green);
+    gfx_draw_line(s, x + 16, y + 15, x + 24, y + 7, cyan);
+}
+
+static void draw_net_icon(DosGfxSurface *s, int32_t x, int32_t y) {
+    uint32_t bg = gfx_rgb(s, 16U, 30U, 48U);
+    uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
+    gfx_fill_rect(s, x + 2, y + 2, 28, 22, bg);
+    gfx_draw_rect(s, x + 2, y + 2, 28, 22, gfx_rgb(s, 74U, 222U, 128U));
+    gfx_draw_circle(s, x + 16, y + 13, 7, cyan);
+    gfx_draw_line(s, x + 9, y + 13, x + 23, y + 13, cyan);
+    gfx_draw_line(s, x + 16, y + 6, x + 16, y + 20, cyan);
+}
+
 /* -------------------- Telemetry Sampling For System Monitor -------------------- */
 
 static void sysmon_sample(DesktopState *st, bool force) {
@@ -369,6 +500,123 @@ static void term_push_multiline(DesktopState *st, const char *text) {
     }
 }
 
+/* -------------------- Real File Explorer Logic -------------------- */
+
+static void explorer_refresh_selection_preview(DesktopState *st) {
+    st->exp_preview[0] = '\0';
+    if (st->exp_selected < 0 || (int64_t)st->exp_selected >= st->exp_count) {
+        (void)user_strcpy_bounded(st->exp_preview, "Select A File Or Folder", sizeof(st->exp_preview));
+        return;
+    }
+    const DosDirEntry *ent = &st->exp_entries[st->exp_selected];
+    char full_path[TERM_CWD_MAX];
+    resolve_vfs_path(st->exp_dir, ent->name, full_path, sizeof(full_path));
+
+    if (ent->node_type == DOS_USER_NODE_DIR) {
+        (void)user_strcpy_bounded(st->exp_preview, "Directory In DFS V1\nDouble-Click Or Click\n'Open Folder' To Browse.", sizeof(st->exp_preview));
+    } else if (str_ends_with(ent->name, ".elf")) {
+        (void)user_strcpy_bounded(st->exp_preview, "ELF64 Ring-3 Binary\nClick 'Run Program' Or\nDouble-Click To Execute.", sizeof(st->exp_preview));
+    } else {
+        int64_t got = dos_fs_read(full_path, st->exp_preview, sizeof(st->exp_preview) - 1U);
+        if (got <= 0LL) {
+            (void)user_strcpy_bounded(st->exp_preview, "(Empty Or Binary File)", sizeof(st->exp_preview));
+        } else {
+            st->exp_preview[(size_t)got] = '\0';
+        }
+    }
+}
+
+static void explorer_navigate(DesktopState *st, const char *path, bool record_hist) {
+    char target[TERM_CWD_MAX];
+    resolve_vfs_path(st->exp_dir, path, target, sizeof(target));
+
+    DosDirEntry tmp[EXP_MAX_ENTRIES];
+    user_memzero(tmp, sizeof(tmp));
+    int64_t cnt = dos_fs_list(target, tmp, EXP_MAX_ENTRIES);
+    if (cnt < 0LL) {
+        (void)user_strcpy_bounded(st->exp_status, "Error: Folder Not Accessible", sizeof(st->exp_status));
+        return;
+    }
+
+    if (record_hist && user_strcmp(st->exp_dir, target) != 0) {
+        if (st->exp_hist_count < EXP_HIST_MAX) {
+            (void)user_strcpy_bounded(st->exp_hist[st->exp_hist_count++], st->exp_dir, TERM_CWD_MAX);
+        } else {
+            for (uint32_t h = 1U; h < EXP_HIST_MAX; h++) {
+                (void)user_strcpy_bounded(st->exp_hist[h - 1U], st->exp_hist[h], TERM_CWD_MAX);
+            }
+            (void)user_strcpy_bounded(st->exp_hist[EXP_HIST_MAX - 1U], st->exp_dir, TERM_CWD_MAX);
+        }
+    }
+
+    (void)user_strcpy_bounded(st->exp_dir, target, sizeof(st->exp_dir));
+    user_memcpy(st->exp_entries, tmp, sizeof(tmp));
+    st->exp_count = cnt;
+    st->exp_selected = (cnt > 0LL) ? 0 : -1;
+    st->exp_last_clicked = -1;
+    explorer_refresh_selection_preview(st);
+
+    char num[12];
+    (void)user_strcpy_bounded(st->exp_status, "DFS V1  |  ", sizeof(st->exp_status));
+    str_append(st->exp_status, sizeof(st->exp_status), target);
+    str_append(st->exp_status, sizeof(st->exp_status), "  (");
+    u64_to_dec((uint64_t)cnt, num, sizeof(num));
+    str_append(st->exp_status, sizeof(st->exp_status), num);
+    str_append(st->exp_status, sizeof(st->exp_status), " Items)");
+}
+
+static void explorer_open_selected(DesktopState *st) {
+    if (st->exp_selected < 0 || (int64_t)st->exp_selected >= st->exp_count) {
+        return;
+    }
+    const DosDirEntry *ent = &st->exp_entries[st->exp_selected];
+    char full_path[TERM_CWD_MAX];
+    resolve_vfs_path(st->exp_dir, ent->name, full_path, sizeof(full_path));
+
+    if (ent->node_type == DOS_USER_NODE_DIR) {
+        explorer_navigate(st, full_path, true);
+        return;
+    }
+
+    if (str_ends_with(ent->name, ".elf")) {
+        DosProcessStatus st_run;
+        user_memzero(&st_run, sizeof(st_run));
+        int64_t exec_rc = dos_exec(full_path, &st_run);
+        char line[72];
+        char num[16];
+        if (exec_rc != SYSCALL_OK || st_run.launched == 0U) {
+            (void)user_strcpy_bounded(st->exp_status, "Launch Failed: Invalid ELF64", sizeof(st->exp_status));
+            return;
+        }
+        if (st_run.terminated_by_fault != 0U) {
+            (void)user_strcpy_bounded(line, "Fault Isolated Vector=", sizeof(line));
+            u64_to_dec(st_run.fault_vector, num, sizeof(num));
+            str_append(line, sizeof(line), num);
+        } else {
+            (void)user_strcpy_bounded(line, ent->name, sizeof(line));
+            str_append(line, sizeof(line), " Exited Code=");
+            i64_to_dec(st_run.exit_code, num, sizeof(num));
+            str_append(line, sizeof(line), num);
+        }
+        (void)user_strcpy_bounded(st->exp_status, line, sizeof(st->exp_status));
+        if (st_run.output_length > 0U) {
+            (void)user_strcpy_bounded(st->exp_preview, st_run.output, sizeof(st->exp_preview));
+            term_push_line(st, full_path);
+            term_push_multiline(st, st_run.output);
+        } else {
+            (void)user_strcpy_bounded(st->exp_preview, line, sizeof(st->exp_preview));
+        }
+        return;
+    }
+
+    explorer_refresh_selection_preview(st);
+    term_push_line(st, full_path);
+    term_push_multiline(st, st->exp_preview);
+    (void)user_strcpy_bounded(st->exp_status, "Opened In Preview & Terminal", sizeof(st->exp_status));
+}
+
+/* -------------------- Terminal Command Execution -------------------- */
+
 static const char *skip_ws(const char *str) {
     while (*str == ' ' || *str == '\t') {
         str++;
@@ -418,23 +666,21 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
     user_println(start);
 
     if (user_strcmp(start, "help") == 0) {
-        term_push_line(st, "Built-In DOS Terminal Commands:");
-        term_push_line(st, "  help        - List Supported Commands");
+        term_push_line(st, "DOS Terminal Commands:");
+        term_push_line(st, "  help        - List Commands");
         term_push_line(st, "  clear       - Clear Terminal Screen");
-        term_push_line(st, "  pwd         - Print Current Working Directory");
-        term_push_line(st, "  cd <dir>    - Change Working Directory (e.g. cd System)");
-        term_push_line(st, "  ls [path]   - List DFS V1 Directory Entries");
-        term_push_line(st, "  cat <file>  - Print File From DFS V1 (e.g. cat Readme.txt)");
-        term_push_line(st, "  run <elf>   - Execute ELF64 Binary & Print Stdout");
-        term_push_line(st, "  meminfo     - Show Physical RAM, Kernel Heap, And Uptime");
+        term_push_line(st, "  pwd / cd    - Show Or Change Directory (cd System)");
+        term_push_line(st, "  ls [path]   - List DFS V1 Directory");
+        term_push_line(st, "  cat <file>  - Print File (e.g. cat Readme.txt)");
+        term_push_line(st, "  run <elf>   - Run ELF64 Binary & Print Stdout");
+        term_push_line(st, "  meminfo     - Show RAM, Heap, And Uptime");
         term_push_line(st, "  rtc         - Show CMOS UTC Date And Time");
-        term_push_line(st, "  netinfo     - Show E1000E Link, IPv4, Gateway, MAC");
-        term_push_line(st, "  ping <ip>   - Send ICMP Echo Request (e.g. ping 10.0.2.2)");
-        term_push_line(st, "  echo <txt>  - Print Text To Terminal");
-        term_push_line(st, "  pid         - Show Desktop Session Process ID");
-        term_push_line(st, "  ver         - Display OS Architecture & ABI Version");
-        term_push_line(st, "  exit        - Close Terminal Window (Click Dock To Reopen)");
-        term_push_line(st, "  reboot      - Reboot Operating System Platform");
+        term_push_line(st, "  netinfo     - Show E1000E NIC, IPv4, Gateway");
+        term_push_line(st, "  ping <ip>   - ICMP Echo Ping (ping 10.0.2.2)");
+        term_push_line(st, "  echo / pid  - Print Text Or Session PID");
+        term_push_line(st, "  ver         - OS Architecture & Version");
+        term_push_line(st, "  exit        - Close Terminal Window");
+        term_push_line(st, "  reboot      - Reboot Operating System");
     } else if (user_strcmp(start, "clear") == 0) {
         st->term_count = 0U;
     } else if (user_strcmp(start, "pwd") == 0) {
@@ -450,7 +696,7 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
             term_push_line(st, "Error: Directory Not Found");
         }
     } else if (user_strcmp(start, "ver") == 0 || user_strcmp(start, "uname") == 0) {
-        term_push_line(st, "Durgonix Operating System V1.0 (x86_64 UEFI, DFS V1, Syscall ABI 1)");
+        term_push_line(st, "Durgonix OS V1.0 (x86_64 UEFI, DFS V1, ABI 1)");
     } else if (user_strcmp(start, "meminfo") == 0) {
         sysmon_sample(st, true);
         const DosMemInfo *mi = &st->last_mem;
@@ -462,12 +708,10 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
         str_append(line, sizeof(line), " MiB / ");
         u64_to_dec((mi->total_frames * mi->page_size_bytes) / (1024ULL * 1024ULL), num, sizeof(num));
         str_append(line, sizeof(line), num);
-        str_append(line, sizeof(line), " MiB  HeapUsed=");
-        u64_to_dec(mi->heap_used_bytes, num, sizeof(num));
+        str_append(line, sizeof(line), " MiB  Heap=");
+        u64_to_dec(mi->heap_used_bytes / 1024ULL, num, sizeof(num));
         str_append(line, sizeof(line), num);
-        str_append(line, sizeof(line), " B  Ticks=");
-        u64_to_dec(mi->uptime_ticks, num, sizeof(num));
-        str_append(line, sizeof(line), num);
+        str_append(line, sizeof(line), " KiB");
         term_push_line(st, line);
     } else if (user_strcmp(start, "rtc") == 0) {
         DosRtcTime rt;
@@ -493,10 +737,6 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
         ipv4_to_str(ni->local_ip, ipb, sizeof(ipb)); str_append(line, sizeof(line), ipb);
         str_append(line, sizeof(line), "  GW=");
         ipv4_to_str(ni->gateway_ip, ipb, sizeof(ipb)); str_append(line, sizeof(line), ipb);
-        str_append(line, sizeof(line), "  TX=");
-        u64_to_dec(ni->tx_packets, ipb, sizeof(ipb)); str_append(line, sizeof(line), ipb);
-        str_append(line, sizeof(line), "  RX=");
-        u64_to_dec(ni->rx_packets, ipb, sizeof(ipb)); str_append(line, sizeof(line), ipb);
         term_push_line(st, line);
     } else if (user_strcmp(start, "ping") == 0) {
         uint32_t tip = 0U;
@@ -509,12 +749,12 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
                 char buf[24];
                 (void)user_strcpy_bounded(line, "Ping Reply From ", sizeof(line));
                 ipv4_to_str(tip, buf, sizeof(buf)); str_append(line, sizeof(line), buf);
-                str_append(line, sizeof(line), "  RTT=");
+                str_append(line, sizeof(line), " RTT=");
                 u64_to_dec(rtt, buf, sizeof(buf)); str_append(line, sizeof(line), buf);
                 str_append(line, sizeof(line), " ms");
                 term_push_line(st, line);
             } else {
-                term_push_line(st, "Error: Ping Timeout Or Network Unreachable");
+                term_push_line(st, "Error: Ping Timeout Or Unreachable");
             }
         }
     } else if (user_strcmp(start, "ls") == 0) {
@@ -569,7 +809,7 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
                 char line[TERM_COLS + 1U];
                 char num[24];
                 if (st_run.terminated_by_fault != 0U) {
-                    (void)user_strcpy_bounded(line, "[FAULT ISOLATED] Child Terminated Vector=", sizeof(line));
+                    (void)user_strcpy_bounded(line, "[FAULT ISOLATED] Vector=", sizeof(line));
                     u64_to_dec(st_run.fault_vector, num, sizeof(num));
                     str_append(line, sizeof(line), num);
                     str_append(line, sizeof(line), " (OS Safe)");
@@ -577,7 +817,7 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
                     (void)user_strcpy_bounded(line, "[PROCESS] PID=", sizeof(line));
                     u64_to_dec(st_run.process_id, num, sizeof(num));
                     str_append(line, sizeof(line), num);
-                    str_append(line, sizeof(line), " Exited Code=");
+                    str_append(line, sizeof(line), " Code=");
                     i64_to_dec(st_run.exit_code, num, sizeof(num));
                     str_append(line, sizeof(line), num);
                 }
@@ -685,9 +925,9 @@ static void draw_sysmon_interior(DesktopState *st) {
 
     gfx_fill_rect(s, win->x + 6, iy, win->w - 12, win->h - WM_TITLEBAR_HEIGHT - 6, win_bg);
 
-    /* Top Telemetry Status Bar Inside System Monitor. */
+    /* Top Live Telemetry Header Strip. */
     gfx_fill_rect(s, ix, iy + 5, 6, 6, green);
-    gfx_draw_text(s, ix + 12, iy + 4, "LIVE KERNEL TELEMETRY", green, win_bg, false, 1);
+    gfx_draw_text(s, ix + 12, iy + 4, "LIVE HARDWARE & KERNEL TELEMETRY", green, win_bg, false, 1);
 
     char up_buf[36];
     char num[24];
@@ -701,56 +941,82 @@ static void draw_sysmon_interior(DesktopState *st) {
     str_append(up_buf, sizeof(up_buf), "s");
     gfx_draw_text(s, ix + iw - ((int32_t)user_strlen(up_buf) * 8), iy + 4, up_buf, cyan, win_bg, false, 1);
 
-    /* Card 1: Physical Memory (PMM). */
-    int32_t c1_y = iy + 22;
-    int32_t c1_h = 68;
-    gfx_fill_rect(s, ix, c1_y, iw, c1_h, card_bg);
-    gfx_draw_rect(s, ix, c1_y, iw, c1_h, card_border);
+    /* Side-By-Side Top Cards: Left = Physical Memory, Right = Network Interface. */
+    int32_t card_y = iy + 22;
+    int32_t card_h = 74;
+    int32_t half_w = (iw - 10) / 2;
+    int32_t left_x = ix;
+    int32_t right_x = ix + half_w + 10;
+
+    gfx_fill_rect(s, left_x, card_y, half_w, card_h, card_bg);
+    gfx_draw_rect(s, left_x, card_y, half_w, card_h, card_border);
 
     uint64_t total_mib = (mi->total_frames * mi->page_size_bytes) / (1024ULL * 1024ULL);
     uint64_t used_frames = (mi->total_frames >= mi->free_frames) ? (mi->total_frames - mi->free_frames) : 0ULL;
     uint64_t used_mib = (used_frames * mi->page_size_bytes) / (1024ULL * 1024ULL);
     uint64_t ram_pct = (mi->total_frames > 0ULL) ? ((used_frames * 100ULL) / mi->total_frames) : 0ULL;
 
-    gfx_draw_text(s, ix + 10, c1_y + 8, "PHYSICAL MEMORY", muted, card_bg, false, 1);
-    char ram_str[40];
+    gfx_draw_text(s, left_x + 10, card_y + 8, "PHYSICAL RAM", muted, card_bg, false, 1);
+    char ram_str[32];
     ram_str[0] = '\0';
     u64_to_dec(used_mib, num, sizeof(num)); str_append(ram_str, sizeof(ram_str), num);
     str_append(ram_str, sizeof(ram_str), "/");
     u64_to_dec(total_mib, num, sizeof(num)); str_append(ram_str, sizeof(ram_str), num);
-    str_append(ram_str, sizeof(ram_str), " MiB (");
+    str_append(ram_str, sizeof(ram_str), "M (");
     u64_to_dec(ram_pct, num, sizeof(num)); str_append(ram_str, sizeof(ram_str), num);
     str_append(ram_str, sizeof(ram_str), "%)");
-    gfx_draw_text(s, ix + iw - 10 - ((int32_t)user_strlen(ram_str) * 8), c1_y + 8, ram_str, white, card_bg, false, 1);
+    gfx_draw_text(s, left_x + half_w - 10 - ((int32_t)user_strlen(ram_str) * 8), card_y + 8, ram_str, white, card_bg, false, 1);
 
-    int32_t bar_w = iw - 20;
-    gfx_fill_rect(s, ix + 10, c1_y + 24, bar_w, 10, track_bg);
+    int32_t rbar_w = half_w - 20;
+    gfx_fill_rect(s, left_x + 10, card_y + 26, rbar_w, 10, track_bg);
     if (mi->total_frames > 0ULL) {
-        int32_t alloc_w = (int32_t)((mi->allocated_frames * (uint64_t)bar_w) / mi->total_frames);
-        int32_t rsvd_w = (int32_t)((mi->reserved_frames * (uint64_t)bar_w) / mi->total_frames);
+        int32_t alloc_w = (int32_t)((mi->allocated_frames * (uint64_t)rbar_w) / mi->total_frames);
+        int32_t rsvd_w = (int32_t)((mi->reserved_frames * (uint64_t)rbar_w) / mi->total_frames);
         if (alloc_w < 2 && mi->allocated_frames > 0ULL) {
             alloc_w = 2;
         }
-        if (alloc_w + rsvd_w > bar_w) {
-            rsvd_w = bar_w - alloc_w;
+        if (alloc_w + rsvd_w > rbar_w) {
+            rsvd_w = rbar_w - alloc_w;
         }
-        gfx_fill_rect(s, ix + 10, c1_y + 24, alloc_w, 10, cyan);
-        gfx_fill_rect(s, ix + 10 + alloc_w, c1_y + 24, rsvd_w, 10, indigo);
+        gfx_fill_rect(s, left_x + 10, card_y + 26, alloc_w, 10, cyan);
+        gfx_fill_rect(s, left_x + 10 + alloc_w, card_y + 26, rsvd_w, 10, indigo);
     }
-    gfx_draw_rect(s, ix + 10, c1_y + 24, bar_w, 10, card_border);
+    gfx_draw_rect(s, left_x + 10, card_y + 26, rbar_w, 10, card_border);
 
-    char sub1[64];
+    char sub1[40];
     (void)user_strcpy_bounded(sub1, "Free:", sizeof(sub1));
     u64_to_dec(mi->free_frames, num, sizeof(num)); str_append(sub1, sizeof(sub1), num);
     str_append(sub1, sizeof(sub1), "  Alloc:");
     u64_to_dec(mi->allocated_frames, num, sizeof(num)); str_append(sub1, sizeof(sub1), num);
-    str_append(sub1, sizeof(sub1), "  Rsvd:");
-    u64_to_dec(mi->reserved_frames, num, sizeof(num)); str_append(sub1, sizeof(sub1), num);
-    gfx_draw_text(s, ix + 10, c1_y + 44, sub1, muted, card_bg, false, 1);
+    gfx_draw_text(s, left_x + 10, card_y + 48, sub1, muted, card_bg, false, 1);
 
-    /* Card 2: Kernel Heap & Live Utilization History Graph. */
-    int32_t c2_y = iy + 98;
-    int32_t c2_h = 120;
+    /* Top Right Card: Network Telemetry. */
+    gfx_fill_rect(s, right_x, card_y, half_w, card_h, card_bg);
+    gfx_draw_rect(s, right_x, card_y, half_w, card_h, card_border);
+    gfx_draw_text(s, right_x + 10, card_y + 8, "NIC: E1000E", muted, card_bg, false, 1);
+
+    int32_t badge_w = 48;
+    int32_t badge_x = right_x + half_w - 10 - badge_w;
+    gfx_fill_rect(s, badge_x, card_y + 5, badge_w, 15, ni->link_up ? green_bg : red_bg);
+    gfx_draw_rect(s, badge_x, card_y + 5, badge_w, 15, ni->link_up ? green : gfx_rgb(s, 248U, 113U, 113U));
+    gfx_draw_text(s, badge_x + 11, card_y + 9, ni->link_up ? "UP" : "DOWN", white, card_bg, false, 1);
+
+    char ip_line[40];
+    char ip_tmp[20];
+    (void)user_strcpy_bounded(ip_line, "IP: ", sizeof(ip_line));
+    ipv4_to_str(ni->local_ip, ip_tmp, sizeof(ip_tmp)); str_append(ip_line, sizeof(ip_line), ip_tmp);
+    gfx_draw_text(s, right_x + 10, card_y + 28, ip_line, white, card_bg, false, 1);
+
+    char tx_line[40];
+    (void)user_strcpy_bounded(tx_line, "TX:", sizeof(tx_line));
+    u64_to_dec(ni->tx_packets, num, sizeof(num)); str_append(tx_line, sizeof(tx_line), num);
+    str_append(tx_line, sizeof(tx_line), "  RX:");
+    u64_to_dec(ni->rx_packets, num, sizeof(num)); str_append(tx_line, sizeof(tx_line), num);
+    gfx_draw_text(s, right_x + 10, card_y + 48, tx_line, cyan, card_bg, false, 1);
+
+    /* Full-Width Bottom Telemetry Card: Kernel Heap + Live Activity Graph. */
+    int32_t c2_y = iy + 104;
+    int32_t c2_h = 122;
     gfx_fill_rect(s, ix, c2_y, iw, c2_h, card_bg);
     gfx_draw_rect(s, ix, c2_y, iw, c2_h, card_border);
 
@@ -758,7 +1024,7 @@ static void draw_sysmon_interior(DesktopState *st) {
     uint64_t heap_tot_kib = mi->heap_total_bytes / 1024ULL;
     uint64_t heap_pct = (mi->heap_total_bytes > 0ULL) ? ((mi->heap_used_bytes * 100ULL) / mi->heap_total_bytes) : 0ULL;
 
-    gfx_draw_text(s, ix + 10, c2_y + 8, "KERNEL HEAP", muted, card_bg, false, 1);
+    gfx_draw_text(s, ix + 10, c2_y + 8, "KERNEL HEAP & LIVE UTILIZATION GRAPH", muted, card_bg, false, 1);
     char heap_str[40];
     heap_str[0] = '\0';
     u64_to_dec(heap_used_kib, num, sizeof(num)); str_append(heap_str, sizeof(heap_str), num);
@@ -769,6 +1035,7 @@ static void draw_sysmon_interior(DesktopState *st) {
     str_append(heap_str, sizeof(heap_str), "%)");
     gfx_draw_text(s, ix + iw - 10 - ((int32_t)user_strlen(heap_str) * 8), c2_y + 8, heap_str, green, card_bg, false, 1);
 
+    int32_t bar_w = iw - 20;
     gfx_fill_rect(s, ix + 10, c2_y + 23, bar_w, 8, track_bg);
     int32_t heap_w = (int32_t)((heap_pct * (uint64_t)bar_w) / 100ULL);
     if (heap_w < 2 && mi->heap_used_bytes > 0ULL) {
@@ -777,29 +1044,27 @@ static void draw_sysmon_interior(DesktopState *st) {
     gfx_fill_rect(s, ix + 10, c2_y + 23, heap_w, 8, green);
     gfx_draw_rect(s, ix + 10, c2_y + 23, bar_w, 8, card_border);
 
-    gfx_draw_text(s, ix + 10, c2_y + 38, "LIVE HEAP & RAM ACTIVITY HISTORY", muted, card_bg, false, 1);
-
     int32_t chart_x = ix + 10;
-    int32_t chart_y = c2_y + 50;
+    int32_t chart_y = c2_y + 40;
     int32_t chart_w = bar_w;
-    int32_t chart_h = 60;
+    int32_t chart_h = 72;
     gfx_fill_rect(s, chart_x, chart_y, chart_w, chart_h, chart_bg);
     gfx_draw_line(s, chart_x, chart_y + (chart_h / 2), chart_x + chart_w - 1, chart_y + (chart_h / 2), gfx_rgb(s, 22U, 32U, 46U));
     gfx_draw_line(s, chart_x, chart_y + (chart_h / 4), chart_x + chart_w - 1, chart_y + (chart_h / 4), gfx_rgb(s, 18U, 26U, 38U));
     gfx_draw_rect(s, chart_x, chart_y, chart_w, chart_h, card_border);
 
     if (st->hist_count > 0U) {
-        int32_t step_x = (chart_w - 12) / (int32_t)(SYSMON_HISTORY_LEN - 1U);
-        int32_t base_y = chart_y + chart_h - 4;
+        int32_t step_x = (chart_w - 16) / (int32_t)(SYSMON_HISTORY_LEN - 1U);
+        int32_t base_y = chart_y + chart_h - 6;
         int32_t prev_hx = -1;
         int32_t prev_hy = -1;
         int32_t prev_ry = -1;
 
         for (uint32_t k = 0U; k < st->hist_count; k++) {
-            int32_t px = chart_x + 6 + ((int32_t)k * step_x);
-            int32_t hy = base_y - (((int32_t)st->heap_hist[k] * (chart_h - 10)) / 100);
-            int32_t ry = base_y - (((int32_t)st->ram_hist[k] * (chart_h - 10)) / 100);
-            gfx_fill_rect(s, px - 1, hy, 3, (base_y - hy) + 1, gfx_rgb(s, 20U, 82U, 64U));
+            int32_t px = chart_x + 8 + ((int32_t)k * step_x);
+            int32_t hy = base_y - (((int32_t)st->heap_hist[k] * (chart_h - 14)) / 100);
+            int32_t ry = base_y - (((int32_t)st->ram_hist[k] * (chart_h - 14)) / 100);
+            gfx_fill_rect(s, px - 1, hy, 4, (base_y - hy) + 1, gfx_rgb(s, 20U, 82U, 64U));
             if (prev_hx >= 0) {
                 gfx_draw_line(s, prev_hx, prev_ry, px, ry, cyan);
                 gfx_draw_line(s, prev_hx, prev_hy, px, hy, green);
@@ -811,39 +1076,8 @@ static void draw_sysmon_interior(DesktopState *st) {
         }
     }
 
-    /* Card 3: E1000E Network Interface. */
-    int32_t c3_y = iy + 226;
-    int32_t c3_h = 56;
-    gfx_fill_rect(s, ix, c3_y, iw, c3_h, card_bg);
-    gfx_draw_rect(s, ix, c3_y, iw, c3_h, card_border);
-
-    gfx_draw_text(s, ix + 10, c3_y + 8, "NET: Intel E1000E (82574L)", muted, card_bg, false, 1);
-    int32_t badge_w = 54;
-    int32_t badge_x = ix + iw - 10 - badge_w;
-    gfx_fill_rect(s, badge_x, c3_y + 5, badge_w, 15, ni->link_up ? green_bg : red_bg);
-    gfx_draw_rect(s, badge_x, c3_y + 5, badge_w, 15, ni->link_up ? green : gfx_rgb(s, 248U, 113U, 113U));
-    gfx_draw_text(s, badge_x + 11, c3_y + 9, ni->link_up ? "UP" : "DOWN", white, card_bg, false, 1);
-
-    char ip_line[64];
-    char ip_tmp[20];
-    (void)user_strcpy_bounded(ip_line, "IP: ", sizeof(ip_line));
-    ipv4_to_str(ni->local_ip, ip_tmp, sizeof(ip_tmp)); str_append(ip_line, sizeof(ip_line), ip_tmp);
-    str_append(ip_line, sizeof(ip_line), "   GW: ");
-    ipv4_to_str(ni->gateway_ip, ip_tmp, sizeof(ip_tmp)); str_append(ip_line, sizeof(ip_line), ip_tmp);
-    gfx_draw_text(s, ix + 10, c3_y + 24, ip_line, white, card_bg, false, 1);
-
-    char mac_line[64];
-    char mac_tmp[24];
-    (void)user_strcpy_bounded(mac_line, "MAC: ", sizeof(mac_line));
-    mac_to_str(ni->mac, mac_tmp, sizeof(mac_tmp)); str_append(mac_line, sizeof(mac_line), mac_tmp);
-    str_append(mac_line, sizeof(mac_line), "  TX:");
-    u64_to_dec(ni->tx_packets, ip_tmp, sizeof(ip_tmp)); str_append(mac_line, sizeof(mac_line), ip_tmp);
-    str_append(mac_line, sizeof(mac_line), " RX:");
-    u64_to_dec(ni->rx_packets, ip_tmp, sizeof(ip_tmp)); str_append(mac_line, sizeof(mac_line), ip_tmp);
-    gfx_draw_text(s, ix + 10, c3_y + 40, mac_line, cyan, card_bg, false, 1);
-
     /* Footer: Auto-Refresh Status + Refresh Button. */
-    gfx_draw_text(s, ix, iy + 294, "Auto-Refresh: Active (1s)", muted, win_bg, false, 1);
+    gfx_draw_text(s, ix, iy + 236, "Auto-Refresh: 1s Active  |  Green=Heap  Cyan=RAM", muted, win_bg, false, 1);
     int32_t bx = win->x + win->w - 134;
     int32_t by = win->y + win->h - 36;
     gfx_fill_rect(s, bx, by, 120, 26, gfx_rgb(s, 37U, 99U, 235U));
@@ -857,60 +1091,269 @@ static void draw_files_interior(DesktopState *st) {
         return;
     }
     DosGfxSurface *s = &st->gfx;
+    int32_t ix = win->x + 8;
+    int32_t iy = win->y + WM_TITLEBAR_HEIGHT + 4;
+    int32_t iw = win->w - 16;
+
+    uint32_t win_bg = gfx_rgb(s, 20U, 27U, 38U);
+    uint32_t bar_bg = gfx_rgb(s, 14U, 20U, 29U);
+    uint32_t pane_bg = gfx_rgb(s, 13U, 19U, 28U);
+    uint32_t border = gfx_rgb(s, 42U, 56U, 78U);
+    uint32_t btn_bg = gfx_rgb(s, 30U, 41U, 59U);
+    uint32_t sel_bg = gfx_rgb(s, 30U, 64U, 136U);
+    uint32_t white = gfx_rgb(s, 241U, 245U, 249U);
+    uint32_t muted = gfx_rgb(s, 148U, 163U, 184U);
+    uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
+    uint32_t gold = gfx_rgb(s, 251U, 191U, 36U);
+    uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
+
+    gfx_fill_rect(s, win->x + 4, iy, win->w - 8, win->h - WM_TITLEBAR_HEIGHT - 4, win_bg);
+
+    /* Explorer Toolbar & Address Bar. */
+    int32_t tb_y = iy + 2;
+    gfx_fill_rect(s, ix, tb_y, iw, 30, bar_bg);
+    gfx_draw_rect(s, ix, tb_y, iw, 30, border);
+
+    /* [Back] [Up] [Ref] Buttons. */
+    gfx_fill_rect(s, ix + 6, tb_y + 4, 44, 22, (st->exp_hist_count > 0U) ? btn_bg : gfx_rgb(s, 20U, 26U, 36U));
+    gfx_draw_rect(s, ix + 6, tb_y + 4, 44, 22, border);
+    gfx_draw_text(s, ix + 12, tb_y + 11, "Back", (st->exp_hist_count > 0U) ? white : muted, bar_bg, false, 1);
+
+    gfx_fill_rect(s, ix + 56, tb_y + 4, 32, 22, btn_bg);
+    gfx_draw_rect(s, ix + 56, tb_y + 4, 32, 22, border);
+    gfx_draw_text(s, ix + 64, tb_y + 11, "Up", white, bar_bg, false, 1);
+
+    gfx_fill_rect(s, ix + 94, tb_y + 4, 34, 22, btn_bg);
+    gfx_draw_rect(s, ix + 94, tb_y + 4, 34, 22, border);
+    gfx_draw_text(s, ix + 99, tb_y + 11, "Ref", cyan, bar_bg, false, 1);
+
+    /* Address Bar Box. */
+    int32_t addr_x = ix + 136;
+    int32_t addr_w = iw - 142;
+    gfx_fill_rect(s, addr_x, tb_y + 4, addr_w, 22, gfx_rgb(s, 9U, 13U, 20U));
+    gfx_draw_rect(s, addr_x, tb_y + 4, addr_w, 22, border);
+    char addr_txt[64];
+    (void)user_strcpy_bounded(addr_txt, "DFS:", sizeof(addr_txt));
+    str_append(addr_txt, sizeof(addr_txt), st->exp_dir);
+    gfx_draw_text(s, addr_x + 8, tb_y + 11, addr_txt, gold, bar_bg, false, 1);
+
+    /* Main Split Body Below Toolbar. */
+    int32_t body_y = tb_y + 36;
+    int32_t body_h = win->h - WM_TITLEBAR_HEIGHT - 70;
+    int32_t side_w = 116;
+    int32_t insp_w = 198;
+    int32_t list_x = ix + side_w + 6;
+    int32_t list_w = iw - side_w - insp_w - 12;
+    int32_t insp_x = list_x + list_w + 6;
+
+    /* Left Sidebar (Quick Access Places). */
+    gfx_fill_rect(s, ix, body_y, side_w, body_h, pane_bg);
+    gfx_draw_rect(s, ix, body_y, side_w, body_h, border);
+    gfx_draw_text(s, ix + 10, body_y + 10, "PLACES", muted, pane_bg, false, 1);
+
+    static const char *PLACE_LABELS[3] = {"Local Disk", "System", "User"};
+    static const char *PLACE_PATHS[3] = {"/", "/System", "/User"};
+    for (uint32_t p = 0U; p < 3U; p++) {
+        int32_t py = body_y + 28 + ((int32_t)p * 30);
+        bool p_act = (user_strcmp(st->exp_dir, PLACE_PATHS[p]) == 0);
+        if (p_act) {
+            gfx_fill_rect(s, ix + 2, py, side_w - 4, 24, sel_bg);
+            gfx_fill_rect(s, ix + 2, py, 3, 24, cyan);
+        }
+        draw_folder_icon(s, ix + 8, py + 6, 1);
+        gfx_draw_text(s, ix + 26, py + 8, PLACE_LABELS[p], p_act ? white : muted, pane_bg, false, 1);
+    }
+
+    /* Center File List Table. */
+    gfx_fill_rect(s, list_x, body_y, list_w, body_h, pane_bg);
+    gfx_draw_rect(s, list_x, body_y, list_w, body_h, border);
+    gfx_fill_rect(s, list_x + 1, body_y + 1, list_w - 2, 22, bar_bg);
+    gfx_draw_text(s, list_x + 26, body_y + 8, "Name", muted, bar_bg, false, 1);
+    gfx_draw_text(s, list_x + list_w - 102, body_y + 8, "Type", muted, bar_bg, false, 1);
+    gfx_draw_text(s, list_x + list_w - 50, body_y + 8, "Size", muted, bar_bg, false, 1);
+    gfx_draw_line(s, list_x, body_y + 23, list_x + list_w - 1, body_y + 23, border);
+
+    for (int64_t r = 0LL; r < st->exp_count && r < 8LL; r++) {
+        int32_t ry = body_y + 26 + ((int32_t)r * 26);
+        bool sel = ((int32_t)r == st->exp_selected);
+        if (sel) {
+            gfx_fill_rect(s, list_x + 2, ry, list_w - 4, 24, sel_bg);
+        }
+
+        const DosDirEntry *ent = &st->exp_entries[r];
+        if (ent->node_type == DOS_USER_NODE_DIR) {
+            draw_folder_icon(s, list_x + 6, ry + 6, 1);
+        } else if (str_ends_with(ent->name, ".elf")) {
+            draw_elf_icon(s, list_x + 6, ry + 6, 1);
+        } else {
+            draw_doc_icon(s, list_x + 6, ry + 6, 1);
+        }
+
+        char short_name[20];
+        (void)user_strcpy_bounded(short_name, ent->name, sizeof(short_name));
+        gfx_draw_text(s, list_x + 26, ry + 8, short_name, white, pane_bg, false, 1);
+
+        const char *kind = (ent->node_type == DOS_USER_NODE_DIR) ? "DIR"
+                         : (str_ends_with(ent->name, ".elf") ? "ELF64" : "TEXT");
+        gfx_draw_text(s, list_x + list_w - 102, ry + 8, kind,
+                      (ent->node_type == DOS_USER_NODE_DIR) ? gold : cyan, pane_bg, false, 1);
+
+        char sz[16];
+        if (ent->node_type == DOS_USER_NODE_DIR) {
+            (void)user_strcpy_bounded(sz, "<DIR>", sizeof(sz));
+        } else {
+            format_size_short(ent->size_bytes, sz, sizeof(sz));
+        }
+        gfx_draw_text(s, list_x + list_w - 50, ry + 8, sz, muted, pane_bg, false, 1);
+    }
+
+    /* Right Preview & Inspector Pane. */
+    gfx_fill_rect(s, insp_x, body_y, insp_w, body_h, pane_bg);
+    gfx_draw_rect(s, insp_x, body_y, insp_w, body_h, border);
+    gfx_draw_text(s, insp_x + 10, body_y + 10, "INSPECTOR", muted, pane_bg, false, 1);
+
+    if (st->exp_selected >= 0 && (int64_t)st->exp_selected < st->exp_count) {
+        const DosDirEntry *sel_ent = &st->exp_entries[st->exp_selected];
+        if (sel_ent->node_type == DOS_USER_NODE_DIR) {
+            draw_folder_icon(s, insp_x + 12, body_y + 28, 2);
+        } else if (str_ends_with(sel_ent->name, ".elf")) {
+            draw_elf_icon(s, insp_x + 12, body_y + 28, 2);
+        } else {
+            draw_doc_icon(s, insp_x + 12, body_y + 28, 2);
+        }
+
+        char iname[20];
+        (void)user_strcpy_bounded(iname, sel_ent->name, sizeof(iname));
+        gfx_draw_text(s, insp_x + 50, body_y + 32, iname, white, pane_bg, false, 1);
+
+        char meta[24];
+        char num[12];
+        (void)user_strcpy_bounded(meta, "Inode ", sizeof(meta));
+        u64_to_dec(sel_ent->inode_id, num, sizeof(num)); str_append(meta, sizeof(meta), num);
+        if (sel_ent->node_type != DOS_USER_NODE_DIR) {
+            str_append(meta, sizeof(meta), "  ");
+            char sbuf[12];
+            format_size_short(sel_ent->size_bytes, sbuf, sizeof(sbuf));
+            str_append(meta, sizeof(meta), sbuf);
+        }
+        gfx_draw_text(s, insp_x + 50, body_y + 46, meta, cyan, pane_bg, false, 1);
+
+        /* Live Preview Box Inside Inspector. */
+        int32_t pv_x = insp_x + 8;
+        int32_t pv_y = body_y + 66;
+        int32_t pv_w = insp_w - 16;
+        int32_t pv_h = body_h - 108;
+        gfx_fill_rect(s, pv_x, pv_y, pv_w, pv_h, gfx_rgb(s, 8U, 12U, 18U));
+        gfx_draw_rect(s, pv_x, pv_y, pv_w, pv_h, border);
+
+        char line_buf[22];
+        int32_t p_row = 0;
+        size_t lpos = 0U;
+        for (size_t pidx = 0U; st->exp_preview[pidx] != '\0' && p_row < 7; pidx++) {
+            char pch = st->exp_preview[pidx];
+            if (pch == '\r') {
+                continue;
+            }
+            if (pch == '\n' || lpos >= 21U) {
+                line_buf[lpos] = '\0';
+                gfx_draw_text(s, pv_x + 6, pv_y + 8 + (p_row * 16), line_buf, white, pane_bg, false, 1);
+                p_row++;
+                lpos = 0U;
+                if (pch != '\n') {
+                    line_buf[lpos++] = pch;
+                }
+            } else {
+                line_buf[lpos++] = pch;
+            }
+        }
+        if (lpos > 0U && p_row < 7) {
+            line_buf[lpos] = '\0';
+            gfx_draw_text(s, pv_x + 6, pv_y + 8 + (p_row * 16), line_buf, white, pane_bg, false, 1);
+        }
+
+        /* Primary Contextual Action Button. */
+        const char *act_label = (sel_ent->node_type == DOS_USER_NODE_DIR) ? "Open Folder"
+                              : (str_ends_with(sel_ent->name, ".elf") ? "Run Program" : "View File");
+        int32_t ab_x = insp_x + 12;
+        int32_t ab_y = body_y + body_h - 34;
+        int32_t ab_w = insp_w - 24;
+        gfx_fill_rect(s, ab_x, ab_y, ab_w, 26, gfx_rgb(s, 22U, 101U, 52U));
+        gfx_draw_rect(s, ab_x, ab_y, ab_w, 26, green);
+        gfx_draw_text(s, ab_x + ((ab_w - ((int32_t)user_strlen(act_label) * 8)) / 2), ab_y + 9, act_label, white, pane_bg, false, 1);
+    }
+
+    /* Bottom Explorer Status Bar. */
+    int32_t sb_y = body_y + body_h + 4;
+    gfx_fill_rect(s, ix, sb_y, iw, 22, bar_bg);
+    gfx_draw_rect(s, ix, sb_y, iw, 22, border);
+    gfx_draw_text(s, ix + 8, sb_y + 7, st->exp_status, gold, bar_bg, false, 1);
+}
+
+static void draw_network_interior(DesktopState *st) {
+    const WmWindow *win = &st->windows[3];
+    if (!win->open) {
+        return;
+    }
+    DosGfxSurface *s = &st->gfx;
+    const DosNetInfo *ni = &st->last_net;
     int32_t ix = win->x + 12;
     int32_t iy = win->y + WM_TITLEBAR_HEIGHT + 8;
     int32_t iw = win->w - 24;
 
-    uint32_t win_bg = gfx_rgb(s, 22U, 29U, 40U);
-    uint32_t card_bg = gfx_rgb(s, 15U, 21U, 31U);
-    uint32_t card_border = gfx_rgb(s, 42U, 56U, 78U);
-    uint32_t fg = gfx_rgb(s, 226U, 232U, 240U);
-    uint32_t gold = gfx_rgb(s, 250U, 204U, 96U);
+    uint32_t win_bg = gfx_rgb(s, 20U, 27U, 38U);
+    uint32_t card_bg = gfx_rgb(s, 13U, 19U, 28U);
+    uint32_t border = gfx_rgb(s, 42U, 56U, 78U);
+    uint32_t white = gfx_rgb(s, 241U, 245U, 249U);
+    uint32_t muted = gfx_rgb(s, 148U, 163U, 184U);
     uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
     uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
-    uint32_t white = gfx_rgb(s, 248U, 250U, 252U);
+    uint32_t gold = gfx_rgb(s, 251U, 191U, 36U);
 
-    bool is_sys = (user_strcmp(st->explorer_dir, "/System") == 0);
-    gfx_fill_rect(s, win->x + 6, iy - 2, win->w - 12, win->h - WM_TITLEBAR_HEIGHT - 6, win_bg);
+    gfx_fill_rect(s, win->x + 6, iy, win->w - 12, win->h - WM_TITLEBAR_HEIGHT - 8, win_bg);
+    gfx_fill_rect(s, ix, iy, iw, 162, card_bg);
+    gfx_draw_rect(s, ix, iy, iw, 162, border);
 
-    /* Folder Switch Pills: [ / ]  [ /System ] */
-    gfx_fill_rect(s, ix, iy, 54, 22, !is_sys ? gfx_rgb(s, 37U, 99U, 235U) : gfx_rgb(s, 30U, 41U, 59U));
-    gfx_draw_rect(s, ix, iy, 54, 22, !is_sys ? cyan : card_border);
-    gfx_draw_text(s, ix + 22, iy + 7, "/", white, win_bg, false, 1);
+    gfx_draw_text(s, ix + 12, iy + 12, "INTEL E1000E (82574L) GIGABIT ADAPTER", green, card_bg, false, 1);
 
-    gfx_fill_rect(s, ix + 62, iy, 88, 22, is_sys ? gfx_rgb(s, 37U, 99U, 235U) : gfx_rgb(s, 30U, 41U, 59U));
-    gfx_draw_rect(s, ix + 62, iy, 88, 22, is_sys ? cyan : card_border);
-    gfx_draw_text(s, ix + 78, iy + 7, "/System", white, win_bg, false, 1);
+    char val[32];
+    gfx_draw_text(s, ix + 12, iy + 36, "Link Status :", muted, card_bg, false, 1);
+    gfx_draw_text(s, ix + 136, iy + 36, ni->link_up ? "UP (1000 Mbps Full)" : "DOWN", green, card_bg, false, 1);
 
-    gfx_draw_text(s, ix + 164, iy + 7, st->explorer_dir, gold, win_bg, false, 1);
+    gfx_draw_text(s, ix + 12, iy + 56, "IPv4 Address:", muted, card_bg, false, 1);
+    ipv4_to_str(ni->local_ip, val, sizeof(val));
+    gfx_draw_text(s, ix + 136, iy + 56, val, white, card_bg, false, 1);
 
-    /* File Listing Box. */
-    gfx_fill_rect(s, ix, iy + 28, iw, 132, card_bg);
-    gfx_draw_rect(s, ix, iy + 28, iw, 132, card_border);
+    gfx_draw_text(s, ix + 12, iy + 76, "Gateway     :", muted, card_bg, false, 1);
+    ipv4_to_str(ni->gateway_ip, val, sizeof(val));
+    gfx_draw_text(s, ix + 136, iy + 76, val, white, card_bg, false, 1);
 
-    DosDirEntry ents[8];
-    user_memzero(ents, sizeof(ents));
-    int64_t cnt = dos_fs_list(st->explorer_dir, ents, 8U);
-    for (int64_t idx = 0LL; idx < cnt && idx < 6LL; idx++) {
-        bool is_dir = (ents[idx].node_type == DOS_USER_NODE_DIR);
-        int32_t row_y = iy + 36 + ((int32_t)idx * 20);
-        gfx_draw_text(s, ix + 10, row_y, is_dir ? "[DIR] " : "[FILE]", is_dir ? gold : cyan, card_bg, false, 1);
-        gfx_draw_text(s, ix + 66, row_y, ents[idx].name, fg, card_bg, false, 1);
-    }
+    gfx_draw_text(s, ix + 12, iy + 96, "DNS Server  :", muted, card_bg, false, 1);
+    ipv4_to_str(ni->dns_ip, val, sizeof(val));
+    gfx_draw_text(s, ix + 136, iy + 96, val, white, card_bg, false, 1);
 
-    gfx_draw_text(s, ix, iy + 168, st->last_file_status, gold, win_bg, false, 1);
+    gfx_draw_text(s, ix + 12, iy + 116, "MAC Address :", muted, card_bg, false, 1);
+    mac_to_str(ni->mac, val, sizeof(val));
+    gfx_draw_text(s, ix + 136, iy + 116, val, cyan, card_bg, false, 1);
 
-    /* Bottom Explorer Actions. */
-    int32_t b1_x = win->x + 12;
-    int32_t b_y = win->y + win->h - 36;
-    gfx_fill_rect(s, b1_x, b_y, 176, 26, gfx_rgb(s, 22U, 101U, 52U));
-    gfx_draw_rect(s, b1_x, b_y, 176, 26, green);
-    gfx_draw_text(s, b1_x + 16, b_y + 9, "Run HelloUser.elf", white, win_bg, false, 1);
+    char num[16];
+    char pkt[40];
+    (void)user_strcpy_bounded(pkt, "TX=", sizeof(pkt));
+    u64_to_dec(ni->tx_packets, num, sizeof(num)); str_append(pkt, sizeof(pkt), num);
+    str_append(pkt, sizeof(pkt), "  RX=");
+    u64_to_dec(ni->rx_packets, num, sizeof(num)); str_append(pkt, sizeof(pkt), num);
+    gfx_draw_text(s, ix + 12, iy + 136, "Packets     :", muted, card_bg, false, 1);
+    gfx_draw_text(s, ix + 136, iy + 136, pkt, cyan, card_bg, false, 1);
 
-    int32_t b2_x = b1_x + 186;
-    gfx_fill_rect(s, b2_x, b_y, 152, 26, gfx_rgb(s, 30U, 58U, 138U));
-    gfx_draw_rect(s, b2_x, b_y, 152, 26, cyan);
-    gfx_draw_text(s, b2_x + 16, b_y + 9, "Read Readme.txt", white, win_bg, false, 1);
+    gfx_draw_text(s, ix, iy + 178, st->net_status_line, gold, win_bg, false, 1);
+
+    int32_t b_y = win->y + win->h - 40;
+    gfx_fill_rect(s, ix, b_y, 176, 28, gfx_rgb(s, 37U, 99U, 235U));
+    gfx_draw_rect(s, ix, b_y, 176, 28, cyan);
+    gfx_draw_text(s, ix + 18, b_y + 10, "Ping Gateway", white, win_bg, false, 1);
+
+    gfx_fill_rect(s, ix + 188, b_y, 176, 28, gfx_rgb(s, 22U, 101U, 52U));
+    gfx_draw_rect(s, ix + 188, b_y, 176, 28, green);
+    gfx_draw_text(s, ix + 204, b_y + 10, "Run NetTest.elf", white, win_bg, false, 1);
 }
 
 static void draw_window(DesktopState *st, uint32_t win_idx) {
@@ -921,7 +1364,7 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
     DosGfxSurface *s = &st->gfx;
     bool active = (win_idx == st->active_window);
 
-    uint32_t bg = gfx_rgb(s, 22U, 29U, 40U);
+    uint32_t bg = gfx_rgb(s, 20U, 27U, 38U);
     uint32_t title_bg = active ? gfx_rgb(s, 30U, 88U, 158U) : gfx_rgb(s, 42U, 51U, 66U);
     uint32_t border = active ? gfx_rgb(s, 96U, 175U, 250U) : gfx_rgb(s, 68U, 80U, 98U);
 
@@ -931,7 +1374,6 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
     gfx_draw_rect(s, win->x, win->y, win->w, win->h, border);
     gfx_draw_text(s, win->x + 12, win->y + 10, win->title, gfx_rgb(s, 248U, 250U, 252U), title_bg, false, 1);
 
-    /* Close [X] Button On Top-Right Of Titlebar. */
     int32_t cx = win->x + win->w - 24;
     int32_t cy = win->y + 4;
     gfx_fill_rect(s, cx, cy, 20, 20, gfx_rgb(s, 186U, 58U, 66U));
@@ -941,8 +1383,10 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
         draw_terminal_interior(st);
     } else if (win_idx == 1U) {
         draw_sysmon_interior(st);
-    } else {
+    } else if (win_idx == 2U) {
         draw_files_interior(st);
+    } else {
+        draw_network_interior(st);
     }
 }
 
@@ -950,17 +1394,61 @@ static void render_desktop_full(DesktopState *st) {
     cursor_restore(st);
     DosGfxSurface *s = &st->gfx;
 
-    uint32_t desktop_bg = gfx_rgb(s, 14U, 21U, 32U);
-    uint32_t bar_bg = gfx_rgb(s, 11U, 16U, 24U);
-    uint32_t bar_fg = gfx_rgb(s, 224U, 234U, 248U);
+    uint32_t desktop_bg = gfx_rgb(s, 13U, 20U, 31U);
+    uint32_t bar_bg = gfx_rgb(s, 10U, 15U, 23U);
+    uint32_t white = gfx_rgb(s, 241U, 245U, 249U);
+    uint32_t muted = gfx_rgb(s, 148U, 163U, 184U);
+    uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
+    uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
     uint32_t accent = gfx_rgb(s, 56U, 118U, 192U);
 
     gfx_fill_rect(s, 0, 0, (int32_t)s->fb.width, (int32_t)s->fb.height, desktop_bg);
+    gfx_fill_rect(s, 0, TOP_BAR_HEIGHT, (int32_t)s->fb.width, 60, gfx_rgb(s, 16U, 25U, 38U));
 
-    /* Top Status Bar. */
+    /* Subtle Desktop Watermark Above Dock. */
+    gfx_draw_text(s, (int32_t)s->fb.width - 220, 718, "DURGONIX OS V1  |  DFS V1", gfx_rgb(s, 48U, 66U, 92U), desktop_bg, false, 1);
+
+    /* Desktop Left-Edge Application Icons. */
+    for (uint32_t ic = 0U; ic < DESKTOP_ICON_COUNT; ic++) {
+        const DesktopIcon *di = &st->icons[ic];
+        if ((int32_t)ic == st->selected_icon) {
+            gfx_fill_rect(s, di->x, di->y, di->w, di->h, gfx_rgb(s, 24U, 42U, 68U));
+            gfx_draw_rect(s, di->x, di->y, di->w, di->h, cyan);
+        }
+        int32_t ico_x = di->x + ((di->w - 32) / 2);
+        int32_t ico_y = di->y + 10;
+        if (ic == 0U) {
+            draw_folder_icon(s, ico_x, ico_y, 2);
+        } else if (ic == 1U) {
+            draw_term_icon(s, ico_x, ico_y);
+        } else if (ic == 2U) {
+            draw_mon_icon(s, ico_x, ico_y);
+        } else {
+            draw_net_icon(s, ico_x, ico_y);
+        }
+        int32_t lbl_x = di->x + ((di->w - ((int32_t)user_strlen(di->label) * 8)) / 2);
+        gfx_draw_text(s, lbl_x, di->y + 46, di->label, white, desktop_bg, false, 1);
+    }
+
+    /* Top OS Menu Bar. */
     gfx_fill_rect(s, 0, 0, (int32_t)s->fb.width, TOP_BAR_HEIGHT, bar_bg);
     gfx_draw_line(s, 0, TOP_BAR_HEIGHT, (int32_t)s->fb.width - 1, TOP_BAR_HEIGHT, accent);
-    gfx_draw_text(s, 16, 13, "DURGONIX OS V1  |  Desktop Workspace (Tab: Focus | Drag Titlebar)", bar_fg, bar_bg, false, 1);
+
+    gfx_fill_rect(s, 10, 5, 92, 24, gfx_rgb(s, 30U, 88U, 158U));
+    gfx_draw_text(s, 18, 13, "DURGONIX", white, bar_bg, false, 1);
+
+    static const char *TOP_LABELS[4] = {"Files", "Terminal", "SysMon", "Network"};
+    static const uint32_t TOP_TARGETS[4] = {2U, 0U, 1U, 3U};
+    for (uint32_t ti = 0U; ti < 4U; ti++) {
+        int32_t tx = 114 + ((int32_t)ti * 88);
+        bool t_act = (st->windows[TOP_TARGETS[ti]].open && st->active_window == TOP_TARGETS[ti]);
+        gfx_fill_rect(s, tx, 6, 80, 22, t_act ? gfx_rgb(s, 30U, 58U, 108U) : bar_bg);
+        gfx_draw_text(s, tx + 10, 13, TOP_LABELS[ti], t_act ? cyan : muted, bar_bg, false, 1);
+    }
+
+    gfx_draw_text(s, (int32_t)s->fb.width - 210, 13,
+                  st->last_net.link_up ? "NET:UP" : "NET:DOWN",
+                  st->last_net.link_up ? green : muted, bar_bg, false, 1);
 
     DosRtcTime rt;
     user_memzero(&rt, sizeof(rt));
@@ -971,7 +1459,7 @@ static void render_desktop_full(DesktopState *st) {
         u64_to_dec2(rt.hour, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), ":");
         u64_to_dec2(rt.minute, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), ":");
         u64_to_dec2(rt.second, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), " UTC");
-        gfx_draw_text(s, (int32_t)s->fb.width - 114, 13, clk, gfx_rgb(s, 74U, 222U, 128U), bar_bg, false, 1);
+        gfx_draw_text(s, (int32_t)s->fb.width - 114, 13, clk, green, bar_bg, false, 1);
     }
 
     /* Windows Back-To-Front In Z-Order. */
@@ -979,19 +1467,24 @@ static void render_desktop_full(DesktopState *st) {
         draw_window(st, st->z_order[z]);
     }
 
-    /* Centered 4-Button Desktop Dock (Terminal | SysMon | Files | Reboot). */
-    gfx_fill_rect(s, 354, 740, 572, DOCK_BAR_HEIGHT, gfx_rgb(s, 11U, 16U, 24U));
-    gfx_draw_rect(s, 354, 740, 572, DOCK_BAR_HEIGHT, accent);
-    for (uint32_t idx = 0U; idx < DOCK_ITEM_COUNT; idx++) {
-        const DockButton *db = &st->dock[idx];
-        bool lit = (idx < WM_WINDOW_COUNT && st->windows[idx].open && st->active_window == idx);
+    /* Centered 5-Button Desktop Dock. */
+    gfx_fill_rect(s, 294, 738, 692, DOCK_BAR_HEIGHT, gfx_rgb(s, 10U, 15U, 23U));
+    gfx_draw_rect(s, 294, 738, 692, DOCK_BAR_HEIGHT, accent);
+    for (uint32_t d = 0U; d < DOCK_ITEM_COUNT; d++) {
+        const DockButton *db = &st->dock[d];
+        bool is_open = (d < WM_WINDOW_COUNT && st->windows[d].open);
+        bool lit = (is_open && st->active_window == d);
         uint32_t dbg = lit ? gfx_rgb(s, 37U, 99U, 235U) : gfx_rgb(s, 30U, 41U, 59U);
-        if (idx == 3U) {
+        if (d == 4U) {
             dbg = gfx_rgb(s, 142U, 40U, 48U);
         }
         gfx_fill_rect(s, db->x, db->y, db->w, db->h, dbg);
-        gfx_draw_rect(s, db->x, db->y, db->w, db->h, lit ? gfx_rgb(s, 96U, 175U, 250U) : gfx_rgb(s, 92U, 118U, 152U));
-        gfx_draw_text(s, db->x + 18, db->y + 12, db->label, gfx_rgb(s, 248U, 250U, 255U), dbg, false, 1);
+        gfx_draw_rect(s, db->x, db->y, db->w, db->h, lit ? cyan : gfx_rgb(s, 92U, 118U, 152U));
+        int32_t lbl_x = db->x + ((db->w - ((int32_t)user_strlen(db->label) * 8)) / 2);
+        gfx_draw_text(s, lbl_x, db->y + 11, db->label, white, dbg, false, 1);
+        if (is_open) {
+            gfx_fill_rect(s, db->x + (db->w / 2) - 10, db->y + db->h - 3, 20, 2, lit ? white : green);
+        }
     }
 
     cursor_draw(st);
@@ -1098,7 +1591,6 @@ static void anim_blit_center(DosGfxSurface *s) {
 }
 
 static void play_boot_animation(DesktopState *st) {
-    /* 64-Step Fixed-Point (Scale 1024) Sine & Cosine Starting At Top (-90 Deg). */
     static const int32_t SIN64[64] = {
         -1024, -1019, -1004, -980, -946, -903, -851, -792,
          -724,  -650,  -569, -483, -392, -297, -199, -100,
@@ -1144,7 +1636,6 @@ static void play_boot_animation(DesktopState *st) {
     for (uint32_t frame = 0U; frame <= total_frames; frame++) {
         anim_fill_rect(0, 0, ANIM_STAGE_W, ANIM_STAGE_H, bg);
 
-        /* Guide Rings Around Central Emblem. */
         for (uint32_t a = 0U; a < 64U; a++) {
             int32_t gx = ecx + ((42 * COS64[a]) / 1024);
             int32_t gy = ecy + ((42 * SIN64[a]) / 1024);
@@ -1152,7 +1643,6 @@ static void play_boot_animation(DesktopState *st) {
             anim_put(ecx + ((31 * COS64[a]) / 1024), ecy + ((31 * SIN64[a]) / 1024), track_col);
         }
 
-        /* Progressive Glowing Sweep Arc + Orbiting Lead Dot. */
         uint32_t arc_steps = 8U + ((frame * 64U) / total_frames);
         if (arc_steps > 64U) {
             arc_steps = 64U;
@@ -1174,7 +1664,6 @@ static void play_boot_animation(DesktopState *st) {
                        6,
                        glint);
 
-        /* Inner Rotating Diamond & Monogram 'D'. */
         uint32_t fade_f = (frame < 16U) ? frame : 16U;
         uint32_t diamond_col = anim_lerp_rgb(s, 8U, 12U, 20U, 74U, 222U, 128U, fade_f, 16U);
         anim_draw_line(ecx, ecy - 24, ecx + 24, ecy, diamond_col);
@@ -1185,14 +1674,12 @@ static void play_boot_animation(DesktopState *st) {
         uint32_t mono_col = anim_lerp_rgb(s, 8U, 12U, 20U, 248U, 250U, 252U, fade_f, 16U);
         anim_draw_text(ecx - 8, ecy - 8, "D", mono_col, 2);
 
-        /* Title & Version Reveal. */
         uint32_t title_fade = (frame < 18U) ? frame : 18U;
         uint32_t title_col = anim_lerp_rgb(s, 8U, 12U, 20U, 240U, 248U, 255U, title_fade, 18U);
         uint32_t sub_col = anim_lerp_rgb(s, 8U, 12U, 20U, 56U, 189U, 248U, title_fade, 18U);
         anim_draw_text((ANIM_STAGE_W - (11 * 24)) / 2, 130, "DURGONIX OS", title_col, 3);
         anim_draw_text((ANIM_STAGE_W - (28 * 8)) / 2, 166, "VERSION 1.0  |  X86_64 UEFI", sub_col, 1);
 
-        /* Sleek Progress Track With Moving Sheen Highlight. */
         int32_t bar_w = 300;
         int32_t bar_x = (ANIM_STAGE_W - bar_w) / 2;
         int32_t bar_y = 196;
@@ -1273,30 +1760,41 @@ int64_t user_main(void) {
     play_boot_animation(st);
 
     (void)user_strcpy_bounded(st->term_cwd, "/", sizeof(st->term_cwd));
-    (void)user_strcpy_bounded(st->explorer_dir, "/System", sizeof(st->explorer_dir));
-    (void)user_strcpy_bounded(st->last_file_status, "Select Directory Or Launch App", sizeof(st->last_file_status));
+    (void)user_strcpy_bounded(st->exp_dir, "/", sizeof(st->exp_dir));
+    (void)user_strcpy_bounded(st->net_status_line, "Ready For Network Diagnostics", sizeof(st->net_status_line));
+    st->selected_icon = -1;
+    st->exp_last_clicked = -1;
 
-    st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal", .open = true, .x = 28, .y = 50, .w = 724, .h = 640};
-    st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true, .x = 772, .y = 50, .w = 480, .h = 356};
-    st->windows[2] = (WmWindow){.id = 2U, .title = "DFS V1 Explorer", .open = true, .x = 772, .y = 422, .w = 480, .h = 268};
+    st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal", .open = true, .x = 116, .y = 48, .w = 504, .h = 668};
+    st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true, .x = 634, .y = 48, .w = 624, .h = 300};
+    st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer", .open = true, .x = 634, .y = 360, .w = 624, .h = 356};
+    st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .x = 340, .y = 170, .w = 500, .h = 300};
 
-    st->z_order[0] = 2U;
-    st->z_order[1] = 1U;
-    st->z_order[2] = 0U;
+    st->z_order[0] = 3U;
+    st->z_order[1] = 2U;
+    st->z_order[2] = 1U;
+    st->z_order[3] = 0U;
     st->active_window = 0U;
     st->dragging_window = -1;
 
-    st->dock[0] = (DockButton){.x = 368, .y = 748, .w = 128, .h = 32, .label = "Terminal"};
-    st->dock[1] = (DockButton){.x = 506, .y = 748, .w = 128, .h = 32, .label = "SysMon"};
-    st->dock[2] = (DockButton){.x = 644, .y = 748, .w = 128, .h = 32, .label = "Files"};
-    st->dock[3] = (DockButton){.x = 782, .y = 748, .w = 128, .h = 32, .label = "Reboot"};
+    st->dock[0] = (DockButton){.x = 308, .y = 746, .w = 122, .h = 32, .label = "Terminal"};
+    st->dock[1] = (DockButton){.x = 440, .y = 746, .w = 122, .h = 32, .label = "SysMon"};
+    st->dock[2] = (DockButton){.x = 572, .y = 746, .w = 136, .h = 32, .label = "File Explorer"};
+    st->dock[3] = (DockButton){.x = 718, .y = 746, .w = 122, .h = 32, .label = "Network"};
+    st->dock[4] = (DockButton){.x = 850, .y = 746, .w = 122, .h = 32, .label = "Reboot"};
+
+    st->icons[0] = (DesktopIcon){.x = 14, .y = 48,  .w = 88, .h = 66, .target_win = 2U, .label = "Files"};
+    st->icons[1] = (DesktopIcon){.x = 14, .y = 126, .w = 88, .h = 66, .target_win = 0U, .label = "Terminal"};
+    st->icons[2] = (DesktopIcon){.x = 14, .y = 204, .w = 88, .h = 66, .target_win = 1U, .label = "SysMon"};
+    st->icons[3] = (DesktopIcon){.x = 14, .y = 282, .w = 88, .h = 66, .target_win = 3U, .label = "Network"};
 
     st->cursor_x = (int32_t)(st->gfx.fb.width / 2ULL);
     st->cursor_y = (int32_t)(st->gfx.fb.height / 2ULL);
 
     sysmon_sample(st, true);
-    term_push_line(st, "Durgonix Operating System V1.0 — Integrated Desktop Terminal");
-    term_push_line(st, "Type 'help' For Commands (Try: ls, cat Readme.txt, meminfo, ping 10.0.2.2, run /System/HelloUser.elf).");
+    explorer_navigate(st, "/", false);
+    term_push_line(st, "Durgonix OS V1.0 — Integrated Desktop Workspace");
+    term_push_line(st, "Type 'help' For Commands (ls, cat Readme.txt, meminfo).");
 
     render_desktop_full(st);
     bool px_ok = verify_rendered_pixels(st);
@@ -1356,7 +1854,21 @@ int64_t user_main(void) {
                 continue;
             }
 
-            /* Check Centered 4-Button Dock. */
+            /* 1. Check Top Panel Quick-Launch Buttons. */
+            if (ev.y < TOP_BAR_HEIGHT) {
+                static const uint32_t TOP_TARGETS[4] = {2U, 0U, 1U, 3U};
+                for (uint32_t ti = 0U; ti < 4U; ti++) {
+                    int32_t tx = 114 + ((int32_t)ti * 88);
+                    if (point_in_rect(ev.x, ev.y, tx, 0, 80, TOP_BAR_HEIGHT)) {
+                        bring_to_front(st, TOP_TARGETS[ti]);
+                        render_desktop_full(st);
+                        break;
+                    }
+                }
+                continue;
+            }
+
+            /* 2. Check Centered 5-Button Dock. */
             bool handled_dock = false;
             for (uint32_t d = 0U; d < DOCK_ITEM_COUNT; d++) {
                 const DockButton *db = &st->dock[d];
@@ -1365,7 +1877,7 @@ int64_t user_main(void) {
                     if (d < WM_WINDOW_COUNT) {
                         bring_to_front(st, d);
                         render_desktop_full(st);
-                    } else if (d == 3U) {
+                    } else if (d == 4U) {
                         dos_reboot();
                     }
                     break;
@@ -1375,17 +1887,18 @@ int64_t user_main(void) {
                 continue;
             }
 
-            /* Check Windows Top-To-Bottom In Z-Order. */
+            /* 3. Check Open Windows Top-To-Bottom In Z-Order. */
+            bool hit_window = false;
             for (int32_t z = (int32_t)WM_WINDOW_COUNT - 1; z >= 0; z--) {
                 uint32_t widx = st->z_order[z];
                 WmWindow *w = &st->windows[widx];
                 if (!w->open || !point_in_rect(ev.x, ev.y, w->x, w->y, w->w, w->h)) {
                     continue;
                 }
-
+                hit_window = true;
                 bring_to_front(st, widx);
 
-                /* Titlebar Close [X] Button. */
+                /* Titlebar Close [X]. */
                 if (point_in_rect(ev.x, ev.y, w->x + w->w - 26, w->y + 2, 24, 24)) {
                     w->open = false;
                     render_desktop_full(st);
@@ -1401,44 +1914,95 @@ int64_t user_main(void) {
                     break;
                 }
 
-                /* System Monitor [Refresh] Button. */
+                /* System Monitor [Refresh]. */
                 if (widx == 1U && point_in_rect(ev.x, ev.y, w->x + w->w - 134, w->y + w->h - 36, 120, 26)) {
                     sysmon_sample(st, true);
                     render_desktop_full(st);
                     break;
                 }
 
-                /* DFS Explorer Actions. */
+                /* File Explorer Full Mouse Interaction. */
                 if (widx == 2U) {
-                    int32_t ex_ix = w->x + 12;
-                    int32_t ex_iy = w->y + WM_TITLEBAR_HEIGHT + 8;
-                    if (point_in_rect(ev.x, ev.y, ex_ix, ex_iy, 54, 22)) {
-                        (void)user_strcpy_bounded(st->explorer_dir, "/", sizeof(st->explorer_dir));
-                    } else if (point_in_rect(ev.x, ev.y, ex_ix + 62, ex_iy, 88, 22)) {
-                        (void)user_strcpy_bounded(st->explorer_dir, "/System", sizeof(st->explorer_dir));
-                    } else if (point_in_rect(ev.x, ev.y, w->x + 12, w->y + w->h - 36, 176, 26)) {
-                        DosProcessStatus run_st;
-                        user_memzero(&run_st, sizeof(run_st));
-                        if (dos_exec("/System/HelloUser.elf", &run_st) == SYSCALL_OK) {
-                            (void)user_strcpy_bounded(st->last_file_status, "HelloUser.elf Exited Code=42", sizeof(st->last_file_status));
-                            if (run_st.output_length > 0U) {
-                                term_push_multiline(st, run_st.output);
+                    int32_t fx = w->x + 8;
+                    int32_t fy = w->y + WM_TITLEBAR_HEIGHT + 4;
+                    int32_t fiw = w->w - 16;
+                    int32_t tb_y = fy + 2;
+                    int32_t body_y = tb_y + 36;
+                    int32_t body_h = w->h - WM_TITLEBAR_HEIGHT - 70;
+                    int32_t side_w = 116;
+                    int32_t insp_w = 198;
+                    int32_t list_x = fx + side_w + 6;
+                    int32_t list_w = fiw - side_w - insp_w - 12;
+                    int32_t insp_x = list_x + list_w + 6;
+
+                    if (point_in_rect(ev.x, ev.y, fx + 6, tb_y + 4, 44, 22)) {
+                        if (st->exp_hist_count > 0U) {
+                            st->exp_hist_count--;
+                            explorer_navigate(st, st->exp_hist[st->exp_hist_count], false);
+                        }
+                    } else if (point_in_rect(ev.x, ev.y, fx + 56, tb_y + 4, 32, 22)) {
+                        explorer_navigate(st, "..", true);
+                    } else if (point_in_rect(ev.x, ev.y, fx + 94, tb_y + 4, 34, 22)) {
+                        explorer_navigate(st, st->exp_dir, false);
+                    } else if (point_in_rect(ev.x, ev.y, fx, body_y, side_w, body_h)) {
+                        static const char *PLACE_PATHS[3] = {"/", "/System", "/User"};
+                        for (uint32_t p = 0U; p < 3U; p++) {
+                            int32_t py = body_y + 28 + ((int32_t)p * 30);
+                            if (point_in_rect(ev.x, ev.y, fx + 2, py, side_w - 4, 24)) {
+                                explorer_navigate(st, PLACE_PATHS[p], true);
+                                break;
                             }
                         }
-                    } else if (point_in_rect(ev.x, ev.y, w->x + 198, w->y + w->h - 36, 152, 26)) {
-                        char rbuf[64];
-                        user_memzero(rbuf, sizeof(rbuf));
-                        int64_t rgot = dos_fs_read("/Readme.txt", rbuf, sizeof(rbuf) - 1U);
-                        if (rgot > 0LL) {
-                            rbuf[(size_t)rgot] = '\0';
-                            for (size_t ri = 0U; rbuf[ri] != '\0'; ri++) {
-                                if (rbuf[ri] == '\n' || rbuf[ri] == '\r') {
-                                    rbuf[ri] = '\0';
-                                    break;
-                                }
+                    } else if (point_in_rect(ev.x, ev.y, list_x, body_y + 26, list_w, body_h - 26)) {
+                        int32_t clicked_row = (ev.y - (body_y + 26)) / 26;
+                        if (clicked_row >= 0 && (int64_t)clicked_row < st->exp_count && clicked_row < 8) {
+                            uint64_t now_ms = st->last_mem.uptime_ms;
+                            DosMemInfo mi_now;
+                            if (dos_meminfo(&mi_now) == SYSCALL_OK) {
+                                now_ms = mi_now.uptime_ms;
                             }
-                            (void)user_strcpy_bounded(st->last_file_status, rbuf, sizeof(st->last_file_status));
+                            bool is_double = (clicked_row == st->exp_last_clicked &&
+                                              now_ms <= (st->exp_last_click_ms + 650ULL));
+                            st->exp_selected = clicked_row;
+                            st->exp_last_clicked = clicked_row;
+                            st->exp_last_click_ms = now_ms;
+                            explorer_refresh_selection_preview(st);
+                            if (is_double) {
+                                explorer_open_selected(st);
+                            }
                         }
+                    } else if (point_in_rect(ev.x, ev.y, insp_x + 12, body_y + body_h - 34, insp_w - 24, 26)) {
+                        explorer_open_selected(st);
+                    }
+                    render_desktop_full(st);
+                    break;
+                }
+
+                /* Network Center Actions. */
+                if (widx == 3U) {
+                    int32_t nx = w->x + 12;
+                    int32_t b_y = w->y + w->h - 40;
+                    if (point_in_rect(ev.x, ev.y, nx, b_y, 176, 28)) {
+                        uint32_t rtt = 0U;
+                        if (dos_net_ping(st->last_net.gateway_ip, &rtt) == SYSCALL_OK) {
+                            char num[16];
+                            (void)user_strcpy_bounded(st->net_status_line, "Gateway Ping OK: RTT=", sizeof(st->net_status_line));
+                            u64_to_dec(rtt, num, sizeof(num));
+                            str_append(st->net_status_line, sizeof(st->net_status_line), num);
+                            str_append(st->net_status_line, sizeof(st->net_status_line), " ms");
+                        } else {
+                            (void)user_strcpy_bounded(st->net_status_line, "Gateway Ping Timed Out", sizeof(st->net_status_line));
+                        }
+                        sysmon_sample(st, true);
+                    } else if (point_in_rect(ev.x, ev.y, nx + 188, b_y, 176, 28)) {
+                        DosProcessStatus nst;
+                        user_memzero(&nst, sizeof(nst));
+                        if (dos_exec("/System/NetTest.elf", &nst) == SYSCALL_OK && nst.exit_code == 0LL) {
+                            (void)user_strcpy_bounded(st->net_status_line, "NetTest.elf PASS (ICMP/UDP/TCP/DNS)", sizeof(st->net_status_line));
+                        } else {
+                            (void)user_strcpy_bounded(st->net_status_line, "NetTest.elf Failed", sizeof(st->net_status_line));
+                        }
+                        sysmon_sample(st, true);
                     }
                     render_desktop_full(st);
                     break;
@@ -1447,6 +2011,21 @@ int64_t user_main(void) {
                 render_desktop_full(st);
                 break;
             }
+            if (hit_window) {
+                continue;
+            }
+
+            /* 4. Check Desktop Icons On Wallpaper. */
+            st->selected_icon = -1;
+            for (uint32_t ic = 0U; ic < DESKTOP_ICON_COUNT; ic++) {
+                const DesktopIcon *di = &st->icons[ic];
+                if (point_in_rect(ev.x, ev.y, di->x, di->y, di->w, di->h)) {
+                    st->selected_icon = (int32_t)ic;
+                    bring_to_front(st, di->target_win);
+                    break;
+                }
+            }
+            render_desktop_full(st);
             continue;
         }
 
@@ -1459,7 +2038,6 @@ int64_t user_main(void) {
                 continue;
             }
 
-            /* Route Keyboard Input Directly Into Graphical DOS Terminal. */
             if (st->windows[0].open && st->active_window == 0U) {
                 if (key == '\n') {
                     term_exec_command(st, &internal_shell_exit);
