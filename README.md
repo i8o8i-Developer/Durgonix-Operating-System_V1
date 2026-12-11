@@ -90,3 +90,14 @@ make test-pagefault # Run Deliberate #PF Page-Fault Diagnostic Test In QEMU
 - [Documentation/Decisions/0011-NetworkStackAndDriverMatrix.md](Documentation/Decisions/0011-NetworkStackAndDriverMatrix.md) — Intel `E1000`/`E1000E` NIC, Protocol Stack, And Hardware Support Matrix Decision Record
 - [Documentation/Decisions/0012-FramebufferAndUserDesktop.md](Documentation/Decisions/0012-FramebufferAndUserDesktop.md) — Linear Framebuffer Mapping, Unified Input, And User-Space Desktop Decision Record
 - [Documentation/Decisions/0013-CustomUefiBootProtocol.md](Documentation/Decisions/0013-CustomUefiBootProtocol.md) — Custom PE32+ UEFI Bootloader And DOS Boot Protocol V1 Decision Record
+
+### Phase 2 Stabilization & Audit Documentation
+
+- [Documentation/SystemAudit.md](Documentation/SystemAudit.md) — Complete Repository Inspection, Module Map, Workarounds, And Convention Review
+- [Documentation/ArchitectureAudit.md](Documentation/ArchitectureAudit.md) — Subsystem Boundaries, Data Flows, And Architecture Conformance Review
+- [Documentation/SecurityAudit.md](Documentation/SecurityAudit.md) — Privilege Boundaries, Syscall Validation, W^X, And Exploitation Surface Audit
+- [Documentation/ReliabilityAudit.md](Documentation/ReliabilityAudit.md) — Concurrency, Spinlock Adoption, Filesystem Integrity, Exception, And Panic Analysis
+- [Documentation/PerformanceReport.md](Documentation/PerformanceReport.md) — Boot Timing Profile, Artifact Footprint, Algorithmic Bottlenecks, And Instrumentation Status
+- [Documentation/DependencyInventory.md](Documentation/DependencyInventory.md) — Runtime Independence, Toolchain Matrix, And Hardware/Firmware Contract Inventory
+- [Documentation/TestingStrategy.md](Documentation/TestingStrategy.md) — Test Coverage Gaps, Unit/Security/Stress Suites, And Release Gate Criteria
+- [Documentation/ReleaseReadiness.md](Documentation/ReleaseReadiness.md) — Consolidated `V1.0.0` Scorecard And Prioritized Stabilization Plan

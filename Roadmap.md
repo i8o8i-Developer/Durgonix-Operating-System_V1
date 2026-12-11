@@ -21,12 +21,28 @@ This Document Tracks All Development Milestones For **DOS — Durgonix Operating
 | 12 | Graphics And Desktop | Completed | Linear Framebuffer (`1280x800@32`), `IRQ12` PS/2 Mouse, `DosInputEvent`, User-Space `DosGfx`/Window Manager (`/System/Desktop.elf`) Verified In QEMU |
 | 13 | Custom Bootloader And Installation | Completed | Custom PE32+ `BOOTX64.EFI`, Versioned `DOS Boot Protocol V1`, `DOSBootableDisk.img`, `InstallDOS.sh` Safety Guards, And Recovery Diagnostics Verified In QEMU |
 
-## Project Completion Summary
+## Phase 1 Completion Summary (Milestones 0 Through 13)
 
-All Planned Milestones (**0 Through 13**) For **DOS — Durgonix Operating System V1** Are Now Completed, Documented, And Verified In QEMU Under Full Regression Testing (`make clean && make && make test && make test-boot-fail && make test-disk-boot && make test-reboot && make test-pagefault && make test-exception`).
+All Phase 1 Feature Milestones (**0 Through 13**) For **DOS — Durgonix Operating System V1** Are Implemented, Documented, And Verified Against The Phase 1 Baseline Regression Suite (`make clean && make && make test && make test-boot-fail && make test-disk-boot && make test-reboot && make test-pagefault && make test-exception`).
 
-Recommended Next Explorations (V2 Roadmap Candidates):
+---
 
-1. Symmetric Multiprocessing (`SMP` AP Boot With LAPIC/IOAPIC).
+## Phase 2: System Stabilization & Release Engineering (`V1.0.0` Gate)
+
+An Evidence-Based System-Wide Audit Established That `DOS V1` Requires Structured Security, Concurrency, Non-Destructive Boot, And Testing Remediations Prior To Tagging `V1.0.0` (See [Documentation/ReleaseReadiness.md](Documentation/ReleaseReadiness.md)).
+
+| Phase 2 Stage | Priority | Focus Area | Primary Deliverables & Exit Criteria | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Stage 2.0: System-Wide Audit** | `Gate 0` | Full Repository, Security, Reliability, Performance & Dependency Baseline | `SystemAudit.md`, `ArchitectureAudit.md`, `SecurityAudit.md`, `ReliabilityAudit.md`, `PerformanceReport.md`, `DependencyInventory.md`, `TestingStrategy.md`, `ReleaseReadiness.md` | **Done** |
+| **Stage 2.1: Security & Integrity Blockers** | `P0` | `SYS_FS_LIST` Bounds, ELF Loader/Bootloader W^X & Guard Pages, Non-Destructive Boot, `framebuffer_map_for_user` Bounds, Bounded `SYS_EXEC` Recursion | Fix All 8 Identified P0 Blockers; Pass Negative Syscall & Malformed ELF Security Tests With Zero Panics Or Leaks | **Pending** |
+| **Stage 2.2: Concurrency & Protocol Stability** | `P1` | PIT Preemptive `scheduler_on_timer_tick`, `Spinlock` Protection Across Allocators/VFS/Drivers, UDP Queue Saturation Handling, `MakeDfsImage` Validation | Active Preemptive Scheduling Under Compute Load, Spinlock-Protected Shared State, Zero Overwrite On Full UDP Ring | **Pending** |
+| **Stage 2.3: Testing & Benchmarks** | `P2` | Host Unit Tests (`test-unit`), Adversarial Suite (`test-security`), Stress/Soak Suite (`test-stress`), `RDTSC` Calibration (`test-bench`), `Makefile` Toolchain Parity (`sgdisk`, `python3`) | Automated Report Output In `Build/Reports/`, Zero Skipped Cases Across Full Suite, Verified `PMM` Frame Conservation | **Pending** |
+| **Stage 2.4: Maintainability & V1.0.0 Tag** | `P3` | Modularize `Desktop.c` (`98.8 KiB`), Unify `8x8` Font Headers, Sync `Architecture.md` & Title-Case Hygiene | Final Clean Cold-Boot & Multi-Day Soak Gate Sign-Off For Official `V1.0.0` Tag | **Pending** |
+
+---
+
+## Future Explorations (V2 Roadmap Candidates — Out Of V1.0.0 Scope)
+
+1. Symmetric Multiprocessing (`SMP` AP Boot With `LAPIC`/`IOAPIC`).
 2. Preemptive Multi-Process ELF Scheduling And Dynamic Per-Process Heap (`sbrk`/`mmap`).
-3. Interactive Graphical Applications Over `DOS V1` Framebuffer And Window Manager.
+3. Interactive Graphical Modules & Extended Driver Support Over `DOS V1` Framebuffer And Window Manager.
