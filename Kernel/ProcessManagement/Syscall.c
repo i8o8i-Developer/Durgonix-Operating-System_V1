@@ -420,6 +420,117 @@ static int64_t handle_sys_fs_read(const ActiveUserProcess *proc,
     return (int64_t)bytes_read;
 }
 
+static int64_t handle_sys_fs_write(const ActiveUserProcess *proc,
+                                   uint64_t user_path_ptr,
+                                   uint64_t user_buf,
+                                   uint64_t length) {
+    if (length > SYSCALL_MAX_FS_READ) {
+        return SYSCALL_ERR_INVALID_ARG;
+    }
+
+    char kernel_path[VFS_MAX_PATH_LEN];
+    int64_t path_status = copy_user_cstr(&proc->address_space,
+                                         user_path_ptr,
+                                         kernel_path,
+                                         sizeof(kernel_path));
+    if (path_status != SYSCALL_OK) {
+        return path_status;
+    }
+
+    void *kbuf = NULL;
+    if (length > 0ULL) {
+        if (!syscall_validate_user_buffer(&proc->address_space, user_buf, length, false)) {
+            return SYSCALL_ERR_FAULT;
+        }
+        kbuf = kmalloc((size_t)length);
+        if (kbuf == NULL) {
+            return SYSCALL_ERR_IO;
+        }
+        memcpy(kbuf, (const void *)(uintptr_t)user_buf, (size_t)length);
+    }
+
+    VfsFileHandle *handle = NULL;
+    VfsStatus open_status = vfs_open(kernel_path,
+                                     VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_TRUNCATE,
+                                     &handle);
+    if (open_status != VFS_OK) {
+        if (kbuf != NULL) {
+            kfree(kbuf);
+        }
+        if (open_status == VFS_ERR_NOT_FOUND) {
+            return SYSCALL_ERR_NOT_FOUND;
+        }
+        return (open_status == VFS_ERR_READ_ONLY || open_status == VFS_ERR_IO || open_status == VFS_ERR_NO_SPACE)
+            ? SYSCALL_ERR_IO
+            : SYSCALL_ERR_INVALID_ARG;
+    }
+
+    size_t written = 0U;
+    VfsStatus write_status = VFS_OK;
+    if (length > 0ULL) {
+        write_status = vfs_write(handle, kbuf, (size_t)length, &written);
+        kfree(kbuf);
+    }
+    (void)vfs_close(handle);
+    if (write_status != VFS_OK) {
+        return SYSCALL_ERR_IO;
+    }
+    return (int64_t)written;
+}
+
+static int64_t handle_sys_fs_mkdir(const ActiveUserProcess *proc, uint64_t user_path_ptr) {
+    char kernel_path[VFS_MAX_PATH_LEN];
+    int64_t path_status = copy_user_cstr(&proc->address_space,
+                                         user_path_ptr,
+                                         kernel_path,
+                                         sizeof(kernel_path));
+    if (path_status != SYSCALL_OK) {
+        return path_status;
+    }
+
+    VfsStatus st = vfs_create_directory(kernel_path);
+    if (st == VFS_OK) {
+        return SYSCALL_OK;
+    }
+    if (st == VFS_ERR_ALREADY_EXISTS) {
+        return SYSCALL_ERR_EXISTS;
+    }
+    if (st == VFS_ERR_NOT_FOUND) {
+        return SYSCALL_ERR_NOT_FOUND;
+    }
+    return (st == VFS_ERR_INVALID_PATH || st == VFS_ERR_INVALID_ARG) ? SYSCALL_ERR_INVALID_ARG : SYSCALL_ERR_IO;
+}
+
+static int64_t handle_sys_fs_remove(const ActiveUserProcess *proc, uint64_t user_path_ptr) {
+    char kernel_path[VFS_MAX_PATH_LEN];
+    int64_t path_status = copy_user_cstr(&proc->address_space,
+                                         user_path_ptr,
+                                         kernel_path,
+                                         sizeof(kernel_path));
+    if (path_status != SYSCALL_OK) {
+        return path_status;
+    }
+
+    /* Protect Core Root & System Binaries From Accidental User-Space Deletion. */
+    if (cstr_compare(kernel_path, "/") == 0 ||
+        cstr_compare(kernel_path, "/System") == 0 ||
+        cstr_compare(kernel_path, "/System/Desktop.elf") == 0 ||
+        cstr_compare(kernel_path, "/System/Shell.elf") == 0) {
+        return SYSCALL_ERR_INVALID_ARG;
+    }
+
+    VfsStatus st = vfs_remove(kernel_path);
+    if (st == VFS_OK) {
+        return SYSCALL_OK;
+    }
+    if (st == VFS_ERR_NOT_FOUND) {
+        return SYSCALL_ERR_NOT_FOUND;
+    }
+    return (st == VFS_ERR_NOT_EMPTY || st == VFS_ERR_INVALID_PATH || st == VFS_ERR_INVALID_ARG)
+        ? SYSCALL_ERR_INVALID_ARG
+        : SYSCALL_ERR_IO;
+}
+
 static int64_t handle_sys_net_info(const ActiveUserProcess *proc, uint64_t user_info_ptr) {
     if (!syscall_validate_user_buffer(&proc->address_space,
                                       user_info_ptr,
@@ -766,6 +877,15 @@ void syscall_dispatch(SyscallFrame *frame) {
             break;
         case SYS_POWEROFF:
             handle_sys_poweroff();
+            break;
+        case SYS_FS_WRITE:
+            frame->rax = (uint64_t)handle_sys_fs_write(proc, frame->rdi, frame->rsi, frame->rdx);
+            break;
+        case SYS_FS_MKDIR:
+            frame->rax = (uint64_t)handle_sys_fs_mkdir(proc, frame->rdi);
+            break;
+        case SYS_FS_REMOVE:
+            frame->rax = (uint64_t)handle_sys_fs_remove(proc, frame->rdi);
             break;
         default:
             frame->rax = (uint64_t)SYSCALL_ERR_NOSYS;

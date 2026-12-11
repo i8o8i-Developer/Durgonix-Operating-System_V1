@@ -90,22 +90,17 @@ void term_exec_command(DesktopState *st, bool *out_logout, bool *out_internal_sh
 
     if (user_strcmp(start, "help") == 0) {
         term_push_line(st, "DOS Terminal Commands:");
-        term_push_line(st, "  help        - List Commands");
-        term_push_line(st, "  clear       - Clear Terminal Screen");
-        term_push_line(st, "  pwd / cd    - Show Or Change Directory (cd System)");
-        term_push_line(st, "  ls [path]   - List DFS V1 Directory");
-        term_push_line(st, "  cat <file>  - Print File (e.g. cat Readme.txt)");
-        term_push_line(st, "  run <elf>   - Run ELF64 Binary & Print Stdout");
-        term_push_line(st, "  meminfo     - Show RAM, Heap, And Uptime");
-        term_push_line(st, "  rtc         - Show CMOS UTC Date And Time");
-        term_push_line(st, "  netinfo     - Show E1000E NIC, IPv4, Gateway");
-        term_push_line(st, "  ping <ip>   - ICMP Echo Ping (ping 10.0.2.2)");
+        term_push_line(st, "  ls / cat    - List Or Display File (cat Readme.txt)");
+        term_push_line(st, "  touch / write - Create Or Write File (write a.txt hi)");
+        term_push_line(st, "  mkdir / rm  - Create Directory Or Delete File");
+        term_push_line(st, "  edit / calc - Open Text Editor Or Calculator App");
+        term_push_line(st, "  run <elf>   - Run ELF64 Binary (e.g. run SysInfo.elf)");
+        term_push_line(st, "  meminfo/rtc - Show RAM, Heap, Uptime & UTC Clock");
+        term_push_line(st, "  netinfo/ping- Show E1000 NIC Or Ping Gateway");
         term_push_line(st, "  echo / pid  - Print Text Or Session PID");
-        term_push_line(st, "  ver         - OS Architecture & Version");
-        term_push_line(st, "  exit        - Close Terminal Window");
-        term_push_line(st, "  logout      - Sign Out To Login Screen");
-        term_push_line(st, "  reboot      - Reboot Operating System");
-        term_push_line(st, "  poweroff    - Shut Down Operating System");
+        term_push_line(st, "  ver / clear - OS Info Or Clear Screen");
+        term_push_line(st, "  exit/logout - Close Terminal Or Sign Out");
+        term_push_line(st, "  reboot/poweroff - Reboot Or Power Off System");
     } else if (user_strcmp(start, "clear") == 0) {
         st->term_count = 0U;
     } else if (user_strcmp(start, "pwd") == 0) {
@@ -215,6 +210,81 @@ void term_exec_command(DesktopState *st, bool *out_logout, bool *out_internal_sh
                 fbuf[(size_t)got] = '\0';
                 term_push_multiline(st, fbuf);
             }
+        }
+    } else if (user_strcmp(start, "touch") == 0) {
+        if (arg[0] == '\0') {
+            term_push_line(st, "Usage: touch <file>");
+        } else {
+            char target[TERM_CWD_MAX];
+            desktop_resolve_vfs_path(st->term_cwd, arg, target, sizeof(target));
+            if (dos_fs_write(target, "", 0U) >= 0LL) {
+                term_push_line(st, "Created Empty File On DFS V1");
+                explorer_navigate(st, st->exp_dir, false);
+            } else {
+                term_push_line(st, "Error: Failed To Create File");
+            }
+        }
+    } else if (user_strcmp(start, "write") == 0) {
+        if (arg[0] == '\0') {
+            term_push_line(st, "Usage: write <file> <text>");
+        } else {
+            char fname[TERM_CWD_MAX];
+            size_t fi = 0U;
+            const char *p = arg;
+            while (*p != '\0' && *p != ' ' && *p != '\t' && (fi + 1U) < sizeof(fname)) {
+                fname[fi++] = *p++;
+            }
+            fname[fi] = '\0';
+            p = skip_ws(p);
+            char target[TERM_CWD_MAX];
+            desktop_resolve_vfs_path(st->term_cwd, fname, target, sizeof(target));
+            if (dos_fs_write(target, p, user_strlen(p)) >= 0LL) {
+                term_push_line(st, "Saved Text To DFS V1");
+                explorer_navigate(st, st->exp_dir, false);
+            } else {
+                term_push_line(st, "Error: Failed To Write File");
+            }
+        }
+    } else if (user_strcmp(start, "mkdir") == 0) {
+        if (arg[0] == '\0') {
+            term_push_line(st, "Usage: mkdir <dir>");
+        } else {
+            char target[TERM_CWD_MAX];
+            desktop_resolve_vfs_path(st->term_cwd, arg, target, sizeof(target));
+            if (dos_fs_mkdir(target) == SYSCALL_OK) {
+                term_push_line(st, "Directory Created On DFS V1");
+                explorer_navigate(st, st->exp_dir, false);
+            } else {
+                term_push_line(st, "Error: Could Not Create Directory");
+            }
+        }
+    } else if (user_strcmp(start, "rm") == 0) {
+        if (arg[0] == '\0') {
+            term_push_line(st, "Usage: rm <path>");
+        } else {
+            char target[TERM_CWD_MAX];
+            desktop_resolve_vfs_path(st->term_cwd, arg, target, sizeof(target));
+            if (dos_fs_remove(target) == SYSCALL_OK) {
+                term_push_line(st, "Removed From DFS V1");
+                explorer_navigate(st, st->exp_dir, false);
+            } else {
+                term_push_line(st, "Error: Remove Failed Or Protected");
+            }
+        }
+    } else if (user_strcmp(start, "edit") == 0) {
+        char target[TERM_CWD_MAX];
+        desktop_resolve_vfs_path(st->term_cwd, (arg[0] != '\0') ? arg : "/User/Notes.txt", target, sizeof(target));
+        editor_open_file(st, target);
+        wm_bring_to_front(st, 4U);
+        term_push_line(st, "Opened In Text Editor Window");
+    } else if (user_strcmp(start, "calc") == 0) {
+        wm_bring_to_front(st, 5U);
+        term_push_line(st, "Opened Calculator Window");
+    } else if (user_strcmp(start, "sysinfo") == 0) {
+        DosProcessStatus st_sys;
+        user_memzero(&st_sys, sizeof(st_sys));
+        if (dos_exec("/System/SysInfo.elf", &st_sys) == SYSCALL_OK && st_sys.output_length > 0U) {
+            term_push_multiline(st, st_sys.output);
         }
     } else if (user_strcmp(start, "run") == 0) {
         if (arg[0] == '\0') {

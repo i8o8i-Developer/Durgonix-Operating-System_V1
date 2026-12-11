@@ -5,24 +5,30 @@
 #include "DosGfx.h"
 #include "DosUserRuntime.h"
 
-#define WM_WINDOW_COUNT     4U
+#define WM_WINDOW_COUNT     6U
 #define WM_TITLEBAR_HEIGHT  28
 #define TOP_BAR_HEIGHT      34
 #define DOCK_BAR_HEIGHT     48
-#define DOCK_ITEM_COUNT     4U
-#define DESKTOP_ICON_COUNT  4U
+#define DOCK_ITEM_COUNT     6U
+#define DESKTOP_ICON_COUNT  6U
 
-#define TERM_ROWS           36U
-#define TERM_COLS           58U
+#define TERM_ROWS           48U
+#define TERM_COLS           84U
 #define TERM_INPUT_MAX      110U
 #define TERM_CWD_MAX        128U
 #define CURSOR_W            12
 #define CURSOR_H            16
 
+#define EDITOR_BUF_MAX      2048U
 #define SYSMON_HISTORY_LEN  32U
 #define EXP_MAX_ENTRIES     24U
 #define EXP_HIST_MAX        8U
 #define EXP_PREVIEW_MAX     220U
+
+#define WM_RESIZE_NONE      0U
+#define WM_RESIZE_RIGHT     1U
+#define WM_RESIZE_BOTTOM    2U
+#define WM_RESIZE_CORNER    (WM_RESIZE_RIGHT | WM_RESIZE_BOTTOM)
 
 #define ANIM_STAGE_W        460
 #define ANIM_STAGE_H        280
@@ -38,10 +44,17 @@ typedef struct WmWindow {
     uint32_t id;
     const char *title;
     bool open;
+    bool maximized;
     int32_t x;
     int32_t y;
     int32_t w;
     int32_t h;
+    int32_t min_w;
+    int32_t min_h;
+    int32_t restore_x;
+    int32_t restore_y;
+    int32_t restore_w;
+    int32_t restore_h;
 } WmWindow;
 
 typedef struct DockButton {
@@ -78,6 +91,14 @@ typedef struct DesktopState {
     int32_t dragging_window;
     int32_t drag_off_x;
     int32_t drag_off_y;
+    int32_t resizing_window;
+    uint32_t resize_edges;
+    int32_t resize_start_x;
+    int32_t resize_start_y;
+    int32_t resize_orig_w;
+    int32_t resize_orig_h;
+    int32_t title_last_win;
+    uint64_t title_last_click_ms;
 
     /* Built-In Graphical Terminal State. */
     char term_cwd[TERM_CWD_MAX];
@@ -105,9 +126,27 @@ typedef struct DesktopState {
     uint64_t exp_last_click_ms;
     char exp_preview[EXP_PREVIEW_MAX];
     char exp_status[72];
+    uint32_t file_create_seq;
+    uint32_t dir_create_seq;
 
     /* Network Center Diagnostic Status. */
     char net_status_line[72];
+
+    /* Built-In Text Editor Application State. */
+    char editor_path[TERM_CWD_MAX];
+    char editor_buf[EDITOR_BUF_MAX];
+    size_t editor_len;
+    bool editor_dirty;
+    char editor_status[64];
+    uint32_t editor_new_seq;
+
+    /* Built-In Programmer Calculator State. */
+    char calc_display[28];
+    char calc_expr[40];
+    int64_t calc_accum;
+    char calc_op;
+    bool calc_fresh;
+    bool calc_error;
 
     /* Session Authentication & Cached Clock State. */
     char logged_in_user[24];
@@ -142,6 +181,7 @@ void wm_refresh_rtc_cache(DesktopState *st, bool force);
 void wm_render_desktop_dirty(DesktopState *st, int32_t rx, int32_t ry, int32_t rw, int32_t rh);
 void wm_render_desktop_full(DesktopState *st);
 void wm_bring_to_front(DesktopState *st, uint32_t win_idx);
+void wm_toggle_maximize(DesktopState *st, uint32_t win_idx);
 bool wm_verify_rendered_pixels(const DesktopState *st);
 bool wm_poll_coalesced_event(DesktopState *st,
                              DosInputEvent *out_ev,
@@ -174,12 +214,29 @@ void explorer_compute_layout(const WmWindow *win, ExplorerLayout *out);
 void explorer_refresh_selection_preview(DesktopState *st);
 void explorer_navigate(DesktopState *st, const char *path, bool record_hist);
 void explorer_open_selected(DesktopState *st);
+void explorer_create_new_file(DesktopState *st);
+void explorer_create_new_dir(DesktopState *st);
+void explorer_delete_selected(DesktopState *st);
 void draw_files_interior(DesktopState *st);
 
 /* System Monitor & Network Center Applications (SysMonitorApp.c). */
 void sysmon_sample(DesktopState *st, bool force);
 void draw_sysmon_interior(DesktopState *st);
 void draw_network_interior(DesktopState *st);
+
+/* Text Editor Application (TextEditorApp.c). */
+void editor_init_default(DesktopState *st);
+void editor_open_file(DesktopState *st, const char *path);
+void editor_save_file(DesktopState *st);
+void editor_handle_click(DesktopState *st, int32_t ex, int32_t ey);
+void editor_handle_key(DesktopState *st, uint8_t ascii);
+void draw_editor_interior(DesktopState *st);
+
+/* Programmer Calculator Application (CalculatorApp.c). */
+void calc_init(DesktopState *st);
+void calc_handle_click(DesktopState *st, int32_t ex, int32_t ey);
+void calc_handle_key(DesktopState *st, uint8_t ascii);
+void draw_calculator_interior(DesktopState *st);
 
 /* Boot Animation & Login Screen (LoginScreen.c). */
 void play_boot_animation(DesktopState *st);

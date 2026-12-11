@@ -31,6 +31,9 @@
 #define SYS_GFX_MAP     21ULL
 #define SYS_INPUT_POLL  22ULL
 #define SYS_POWEROFF    23ULL
+#define SYS_FS_WRITE    24ULL
+#define SYS_FS_MKDIR    25ULL
+#define SYS_FS_REMOVE   26ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -38,6 +41,7 @@
 #define SYSCALL_ERR_NOSYS       (-3LL)
 #define SYSCALL_ERR_NOT_FOUND   (-4LL)
 #define SYSCALL_ERR_IO          (-5LL)
+#define SYSCALL_ERR_EXISTS      (-6LL)
 
 #define DOS_USER_NAME_MAX       56U
 #define DOS_USER_NODE_FILE      1U
@@ -164,6 +168,9 @@ void dos_poweroff(void);
 int64_t dos_exec(const char *elf_path, DosProcessStatus *out_status);
 int64_t dos_fs_list(const char *dir_path, DosDirEntry *entries, size_t max_entries);
 int64_t dos_fs_read(const char *file_path, void *buf, size_t max_bytes);
+int64_t dos_fs_write(const char *file_path, const void *buf, size_t len);
+int64_t dos_fs_mkdir(const char *dir_path);
+int64_t dos_fs_remove(const char *path);
 
 int64_t dos_net_info(DosNetInfo *out_info);
 int64_t dos_net_socket(uint32_t socket_type);

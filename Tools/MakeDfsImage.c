@@ -242,6 +242,11 @@ int main(int argc, char **argv) {
     root->parent_inode = DFS_ROOT_INODE_ID;
 
     create_text_file(&img, DFS_ROOT_INODE_ID, "Readme.txt", "Welcome To DOS V1 - Durgonix File System (DFS V1)\n");
+    uint32_t user_dir = create_dir(&img, DFS_ROOT_INODE_ID, "User");
+    create_text_file(&img, user_dir, "Notes.txt",
+                     "Welcome To Durgonix Text Editor!\n"
+                     "Click +File In Explorer Or Run 'write' / 'edit'\n"
+                     "In Terminal To Save Persistent Files On DFS V1.\n");
     uint32_t sys_dir = create_dir(&img, DFS_ROOT_INODE_ID, "System");
     create_text_file(&img, sys_dir, "Version.txt", "DOS V1 DFS Format 1.0\n");
 

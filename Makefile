@@ -32,6 +32,7 @@ USER_SHELL_ELF := $(BUILD_DIR)/Shell.elf
 USER_DESKTOP_ELF := $(BUILD_DIR)/Desktop.elf
 USER_SECURITY_ELF := $(BUILD_DIR)/SecurityTest.elf
 USER_DEPTH_ELF := $(BUILD_DIR)/DepthBomb.elf
+USER_SYSINFO_ELF := $(BUILD_DIR)/SysInfo.elf
 HOST_UNIT_BIN  := $(BUILD_DIR)/HostUnitTests
 LINKER_LD     := Kernel/Linker.ld
 USER_LINKER_LD := Userland/UserLinker.ld
@@ -297,6 +298,10 @@ $(OBJ_DIR)/DepthBomb.c.o: Userland/Tests/DepthBomb.c Userland/Runtime/Include/Do
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
+$(OBJ_DIR)/SysInfo.c.o: Userland/Tests/SysInfo.c Userland/Runtime/Include/DosUserRuntime.h
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
 $(OBJ_DIR)/Shell.c.o: Userland/Shell/Shell.c Userland/Runtime/Include/DosUserRuntime.h
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
@@ -329,6 +334,14 @@ $(OBJ_DIR)/LoginScreen.c.o: Userland/Desktop/LoginScreen.c Userland/Desktop/Desk
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
+$(OBJ_DIR)/TextEditorApp.c.o: Userland/Desktop/TextEditorApp.c Userland/Desktop/DesktopInternal.h
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/CalculatorApp.c.o: Userland/Desktop/CalculatorApp.c Userland/Desktop/DesktopInternal.h
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
 $(USER_HELLO_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/HelloUser.c.o $(USER_LINKER_LD)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/HelloUser.c.o -o $@
@@ -349,6 +362,10 @@ $(USER_DEPTH_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/DepthBomb.c.o $(USER_LINKER_LD)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/DepthBomb.c.o -o $@
 
+$(USER_SYSINFO_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/SysInfo.c.o $(USER_LINKER_LD)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/SysInfo.c.o -o $@
+
 $(USER_SHELL_ELF): $(USER_CRT_OBJS) $(OBJ_DIR)/Shell.c.o $(USER_LINKER_LD)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -z noexecstack -T $(USER_LINKER_LD) $(USER_CRT_OBJS) $(OBJ_DIR)/Shell.c.o -o $@
@@ -360,7 +377,11 @@ DESKTOP_OBJS := \
 	$(OBJ_DIR)/TerminalApp.c.o \
 	$(OBJ_DIR)/FileExplorerApp.c.o \
 	$(OBJ_DIR)/SysMonitorApp.c.o \
+	$(OBJ_DIR)/TextEditorApp.c.o \
+	$(OBJ_DIR)/CalculatorApp.c.o \
 	$(OBJ_DIR)/LoginScreen.c.o
+
+SYSTEM_ELFS := $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF) $(USER_SYSINFO_ELF)
 
 $(USER_DESKTOP_ELF): $(USER_CRT_OBJS) $(DESKTOP_OBJS) $(USER_LINKER_LD)
 	@mkdir -p $(dir $@)
@@ -370,9 +391,9 @@ $(MAKE_DFS_TOOL): Tools/MakeDfsImage.c Kernel/Include/DfsFormat.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
 
-$(TEST_DISK): $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
+$(TEST_DISK): $(MAKE_DFS_TOOL) $(SYSTEM_ELFS)
 	@mkdir -p $(BUILD_DIR)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(SYSTEM_ELFS)
 
 $(BOOT_DISK_IMG): $(KERNEL_ELF) $(UEFI_BOOT_EFI) $(TEST_DISK) Scripts/InstallDOS.sh
 	./Scripts/InstallDOS.sh --target $(BOOT_DISK_IMG) --kernel $(KERNEL_ELF) --efi $(UEFI_BOOT_EFI) --dfs $(TEST_DISK) --confirm-disposable-file
@@ -398,8 +419,8 @@ debug: $(ISO_IMAGE) $(TEST_DISK)
 test:
 	@echo "[DOS TEST] Building Destructive Self-Test Kernel For Disposable Scratch Disk..."
 	@$(MAKE) clean
-	@$(MAKE) EXTRA_CFLAGS="-DDOS_ENABLE_DESTRUCTIVE_TESTS" $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
+	@$(MAKE) EXTRA_CFLAGS="-DDOS_ENABLE_DESTRUCTIVE_TESTS" $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(SYSTEM_ELFS)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(SYSTEM_ELFS)
 	@echo "[DOS TEST] Booting $(ISO_IMAGE) In QEMU And Testing User-Space Shell..."
 	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialBoot.log shell
 	@test -s $(BUILD_DIR)/SerialBoot.log || (echo "[DOS TEST] FAIL: Empty Or Missing Serial Log" && exit 1)
@@ -455,7 +476,7 @@ test-unit: $(MAKE_DFS_TOOL) Tests/HostUnitTests.c Kernel/Include/DfsFormat.h
 
 test-security: $(ISO_IMAGE) $(TEST_DISK)
 	@echo "[DOS TEST] Verifying Ring 3 Security Bounds & Exec Recursion Cap..."
-	@$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
+	@$(MAKE_DFS_TOOL) $(TEST_DISK) $(SYSTEM_ELFS)
 	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialSecurity.log security
 	@grep -q "\[USER SECURITY TEST\] PASS:" $(BUILD_DIR)/SerialSecurity.log || (cat $(BUILD_DIR)/SerialSecurity.log && echo "[DOS TEST] FAIL: Missing Security Test Pass Marker" && exit 1)
 
@@ -506,8 +527,8 @@ test-disk-boot: $(BOOT_DISK_IMG)
 	@grep -q "\[DOS\] Bootloader: DOS UEFI Bootloader 1.0.0" $(BUILD_DIR)/SerialDiskBoot.log || (cat $(BUILD_DIR)/SerialDiskBoot.log && echo "[DOS TEST] FAIL: GPT Disk Kernel Handoff Failed" && exit 1)
 	@echo "[DOS TEST] PASS: Direct Bootable GPT Disk Image Verified In OVMF."
 
-test-reboot: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
-	$(MAKE_DFS_TOOL) $(TEST_DISK) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF)
+test-reboot: $(ISO_IMAGE) $(MAKE_DFS_TOOL) $(SYSTEM_ELFS)
+	$(MAKE_DFS_TOOL) $(TEST_DISK) $(SYSTEM_ELFS)
 	@./Scripts/TestShellQEMU.sh $(ISO_IMAGE) $(TEST_DISK) $(BUILD_DIR)/SerialReboot.log reboot
 	@grep -q "\[DOS POWER\] Reboot Requested Via System Call" $(BUILD_DIR)/SerialReboot.log || (cat $(BUILD_DIR)/SerialReboot.log && echo "[DOS TEST] FAIL: Missing Reboot Marker" && exit 1)
 
@@ -545,7 +566,7 @@ test-pagefault:
 	@$(MAKE) $(ISO_IMAGE) $(TEST_DISK)
 
 clean:
-	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(UEFI_BOOT_EFI) $(ESP_IMG) $(ISO_IMAGE) $(TEST_DISK) $(TEST_DISK_VDI) $(BOOT_DISK_IMG) $(BOOT_DISK_VDI) $(MAKE_DFS_TOOL) $(HOST_UNIT_BIN) $(USER_HELLO_ELF) $(USER_FAULT_ELF) $(USER_NET_ELF) $(USER_SHELL_ELF) $(USER_DESKTOP_ELF) $(USER_SECURITY_ELF) $(USER_DEPTH_ELF) $(BUILD_DIR)/FailEsp.img $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialBootFail.log $(BUILD_DIR)/SerialDiskBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/SerialSecurity.log $(BUILD_DIR)/SerialStress.log $(BUILD_DIR)/SerialBench.log $(BUILD_DIR)/OVMF_VARS.fd
+	rm -rf $(OBJ_DIR) $(ISO_ROOT) $(KERNEL_ELF) $(UEFI_BOOT_EFI) $(ESP_IMG) $(ISO_IMAGE) $(TEST_DISK) $(TEST_DISK_VDI) $(BOOT_DISK_IMG) $(BOOT_DISK_VDI) $(MAKE_DFS_TOOL) $(HOST_UNIT_BIN) $(SYSTEM_ELFS) $(BUILD_DIR)/FailEsp.img $(BUILD_DIR)/SerialBoot.log $(BUILD_DIR)/SerialBootFail.log $(BUILD_DIR)/SerialDiskBoot.log $(BUILD_DIR)/SerialReboot.log $(BUILD_DIR)/SerialException.log $(BUILD_DIR)/SerialPageFault.log $(BUILD_DIR)/SerialSecurity.log $(BUILD_DIR)/SerialStress.log $(BUILD_DIR)/SerialBench.log $(BUILD_DIR)/OVMF_VARS.fd
 
 distclean: clean
 

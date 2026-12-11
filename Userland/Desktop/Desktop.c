@@ -2,9 +2,48 @@
 
 static DesktopState g_desktop;
 
+static void present_window_motion_dirty(DesktopState *st,
+                                        int32_t ox,
+                                        int32_t oy,
+                                        int32_t ow,
+                                        int32_t oh,
+                                        int32_t ocx,
+                                        int32_t ocy,
+                                        const WmWindow *nw) {
+    int32_t ux0 = (ox < nw->x) ? ox : nw->x;
+    int32_t uy0 = (oy < nw->y) ? oy : nw->y;
+    int32_t ux1 = ((ox + ow + 4) > (nw->x + nw->w + 4)) ? (ox + ow + 4) : (nw->x + nw->w + 4);
+    int32_t uy1 = ((oy + oh + 4) > (nw->y + nw->h + 4)) ? (oy + oh + 4) : (nw->y + nw->h + 4);
+    if (ocx < ux0) {
+        ux0 = ocx;
+    }
+    if (ocy < uy0) {
+        uy0 = ocy;
+    }
+    if ((ocx + CURSOR_W) > ux1) {
+        ux1 = ocx + CURSOR_W;
+    }
+    if ((ocy + CURSOR_H) > uy1) {
+        uy1 = ocy + CURSOR_H;
+    }
+    if (st->cursor_x < ux0) {
+        ux0 = st->cursor_x;
+    }
+    if (st->cursor_y < uy0) {
+        uy0 = st->cursor_y;
+    }
+    if ((st->cursor_x + CURSOR_W) > ux1) {
+        ux1 = st->cursor_x + CURSOR_W;
+    }
+    if ((st->cursor_y + CURSOR_H) > uy1) {
+        uy1 = st->cursor_y + CURSOR_H;
+    }
+    wm_render_desktop_dirty(st, ux0, uy0, ux1 - ux0, uy1 - uy0);
+}
+
 static void init_workspace_layout(DesktopState *st, int32_t fb_w, int32_t fb_h) {
     int32_t dock_y = fb_h - 54;
-    int32_t dock_x0 = ((fb_w - 572) / 2) + 12;
+    int32_t dock_x0 = ((fb_w - 708) / 2) + 10;
 
     (void)user_strcpy_bounded(st->term_cwd, "/", sizeof(st->term_cwd));
     (void)user_strcpy_bounded(st->exp_dir, "/", sizeof(st->exp_dir));
@@ -14,6 +53,9 @@ static void init_workspace_layout(DesktopState *st, int32_t fb_w, int32_t fb_h) 
     st->term_input[0] = '\0';
     st->selected_icon = -1;
     st->exp_last_clicked = -1;
+    st->title_last_win = -1;
+    st->file_create_seq = 0U;
+    st->dir_create_seq = 0U;
 
     int32_t work_h = fb_h - TOP_BAR_HEIGHT - 84;
     int32_t desk_x = 108;
@@ -26,48 +68,102 @@ static void init_workspace_layout(DesktopState *st, int32_t fb_w, int32_t fb_h) 
     int32_t exp_h = work_h - sys_h - gap;
     int32_t net_w = (fb_w < 1100) ? 460 : 500;
     int32_t net_h = (fb_h < 780) ? 280 : 300;
+    int32_t ed_w = (fb_w < 1100) ? 540 : 620;
+    int32_t ed_h = (fb_h < 780) ? 380 : 440;
 
-    st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal",   .open = true,  .x = desk_x,  .y = 46,               .w = term_w,  .h = work_h};
-    st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true,  .x = right_x, .y = 46,               .w = right_w, .h = sys_h};
-    st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer",  .open = true,  .x = right_x, .y = 46 + sys_h + gap, .w = right_w, .h = exp_h};
-    st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .x = (fb_w - net_w) / 2, .y = (fb_h - net_h) / 2, .w = net_w, .h = net_h};
+    st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal",   .open = true,  .maximized = false, .x = desk_x,  .y = 46,               .w = term_w,  .h = work_h, .min_w = 300, .min_h = 220};
+    st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true,  .maximized = false, .x = right_x, .y = 46,               .w = right_w, .h = sys_h,  .min_w = 340, .min_h = 240};
+    st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer",  .open = true,  .maximized = false, .x = right_x, .y = 46 + sys_h + gap, .w = right_w, .h = exp_h,  .min_w = 420, .min_h = 250};
+    st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .maximized = false, .x = (fb_w - net_w) / 2, .y = (fb_h - net_h) / 2, .w = net_w, .h = net_h, .min_w = 400, .min_h = 260};
+    st->windows[4] = (WmWindow){.id = 4U, .title = "Text Editor",    .open = false, .maximized = false, .x = (fb_w - ed_w) / 2,  .y = (fb_h - ed_h) / 2,  .w = ed_w,  .h = ed_h,  .min_w = 360, .min_h = 240};
+    st->windows[5] = (WmWindow){.id = 5U, .title = "Calculator",     .open = false, .maximized = false, .x = (fb_w - 300) / 2,   .y = (fb_h - 360) / 2,   .w = 300,   .h = 360,   .min_w = 240, .min_h = 280};
 
-    st->z_order[0] = 3U;
-    st->z_order[1] = 2U;
-    st->z_order[2] = 1U;
-    st->z_order[3] = 0U;
+    st->z_order[0] = 5U;
+    st->z_order[1] = 4U;
+    st->z_order[2] = 3U;
+    st->z_order[3] = 2U;
+    st->z_order[4] = 1U;
+    st->z_order[5] = 0U;
     st->active_window = 0U;
     st->dragging_window = -1;
+    st->resizing_window = -1;
 
-    st->dock[0] = (DockButton){.x = dock_x0,       .y = dock_y, .w = 122, .h = 32, .label = "Terminal"};
-    st->dock[1] = (DockButton){.x = dock_x0 + 132, .y = dock_y, .w = 122, .h = 32, .label = "SysMon"};
-    st->dock[2] = (DockButton){.x = dock_x0 + 264, .y = dock_y, .w = 136, .h = 32, .label = "File Explorer"};
-    st->dock[3] = (DockButton){.x = dock_x0 + 410, .y = dock_y, .w = 136, .h = 32, .label = "Network"};
+    st->dock[0] = (DockButton){.x = dock_x0,       .y = dock_y, .w = 104, .h = 32, .label = "Terminal"};
+    st->dock[1] = (DockButton){.x = dock_x0 + 112, .y = dock_y, .w = 96,  .h = 32, .label = "SysMon"};
+    st->dock[2] = (DockButton){.x = dock_x0 + 216, .y = dock_y, .w = 124, .h = 32, .label = "Explorer"};
+    st->dock[3] = (DockButton){.x = dock_x0 + 348, .y = dock_y, .w = 100, .h = 32, .label = "Network"};
+    st->dock[4] = (DockButton){.x = dock_x0 + 456, .y = dock_y, .w = 104, .h = 32, .label = "Editor"};
+    st->dock[5] = (DockButton){.x = dock_x0 + 568, .y = dock_y, .w = 120, .h = 32, .label = "Calculator"};
 
-    st->icons[0] = (DesktopIcon){.x = 14, .y = 48,  .w = 88, .h = 66, .target_win = 2U, .label = "Files"};
-    st->icons[1] = (DesktopIcon){.x = 14, .y = 126, .w = 88, .h = 66, .target_win = 0U, .label = "Terminal"};
-    st->icons[2] = (DesktopIcon){.x = 14, .y = 204, .w = 88, .h = 66, .target_win = 1U, .label = "SysMon"};
-    st->icons[3] = (DesktopIcon){.x = 14, .y = 282, .w = 88, .h = 66, .target_win = 3U, .label = "Network"};
+    st->icons[0] = (DesktopIcon){.x = 14, .y = 44,  .w = 88, .h = 64, .target_win = 2U, .label = "Files"};
+    st->icons[1] = (DesktopIcon){.x = 14, .y = 116, .w = 88, .h = 64, .target_win = 0U, .label = "Terminal"};
+    st->icons[2] = (DesktopIcon){.x = 14, .y = 188, .w = 88, .h = 64, .target_win = 1U, .label = "SysMon"};
+    st->icons[3] = (DesktopIcon){.x = 14, .y = 260, .w = 88, .h = 64, .target_win = 3U, .label = "Network"};
+    st->icons[4] = (DesktopIcon){.x = 14, .y = 332, .w = 88, .h = 64, .target_win = 4U, .label = "Editor"};
+    st->icons[5] = (DesktopIcon){.x = 14, .y = 404, .w = 88, .h = 64, .target_win = 5U, .label = "Calc"};
 
     sysmon_sample(st, true);
     explorer_navigate(st, "/", false);
+    editor_init_default(st);
+    calc_init(st);
     term_push_line(st, "Durgonix OS V1.0 — Integrated Desktop Workspace");
-    term_push_line(st, "Type 'help' For Commands (ls, cat Readme.txt, meminfo).");
+    term_push_line(st, "Type 'help' For File, Editor, Calc & System Commands.");
 }
 
 static void handle_window_click(DesktopState *st, WmWindow *w, uint32_t widx, int32_t ex, int32_t ey) {
     wm_bring_to_front(st, widx);
 
+    /* Close Button [X] */
     if (desktop_point_in_rect(ex, ey, w->x + w->w - 26, w->y + 2, 24, 24)) {
         w->open = false;
         wm_render_desktop_full(st);
         return;
     }
 
-    if (desktop_point_in_rect(ex, ey, w->x, w->y, w->w - 26, WM_TITLEBAR_HEIGHT)) {
-        st->dragging_window = (int32_t)widx;
-        st->drag_off_x = ex - w->x;
-        st->drag_off_y = ey - w->y;
+    /* Maximize / Restore Button [+] */
+    if (desktop_point_in_rect(ex, ey, w->x + w->w - 50, w->y + 2, 22, 24)) {
+        wm_toggle_maximize(st, widx);
+        wm_render_desktop_full(st);
+        return;
+    }
+
+    /* Live Resize Grip (Bottom-Right Corner, Right Border, Or Bottom Border) */
+    if (!w->maximized) {
+        bool near_right = (ex >= (w->x + w->w - 8));
+        bool near_bottom = (ey >= (w->y + w->h - 8));
+        bool near_corner = (ex >= (w->x + w->w - 16) && ey >= (w->y + w->h - 16));
+        if (near_corner || (near_right && ey > (w->y + WM_TITLEBAR_HEIGHT)) || near_bottom) {
+            st->resizing_window = (int32_t)widx;
+            st->resize_edges = near_corner ? WM_RESIZE_CORNER : (near_right ? WM_RESIZE_RIGHT : WM_RESIZE_BOTTOM);
+            st->resize_start_x = ex;
+            st->resize_start_y = ey;
+            st->resize_orig_w = w->w;
+            st->resize_orig_h = w->h;
+            wm_render_desktop_full(st);
+            return;
+        }
+    }
+
+    /* Titlebar Double-Click Maximize Or Drag */
+    if (desktop_point_in_rect(ex, ey, w->x, w->y, w->w - 52, WM_TITLEBAR_HEIGHT)) {
+        uint64_t now_ms = st->last_mem.uptime_ms;
+        DosMemInfo mi_t;
+        if (dos_meminfo(&mi_t) == SYSCALL_OK) {
+            now_ms = mi_t.uptime_ms;
+        }
+        if ((int32_t)widx == st->title_last_win && now_ms <= (st->title_last_click_ms + 800ULL)) {
+            st->title_last_win = -1;
+            wm_toggle_maximize(st, widx);
+            wm_render_desktop_full(st);
+            return;
+        }
+        st->title_last_win = (int32_t)widx;
+        st->title_last_click_ms = now_ms;
+        if (!w->maximized) {
+            st->dragging_window = (int32_t)widx;
+            st->drag_off_x = ex - w->x;
+            st->drag_off_y = ey - w->y;
+        }
         wm_render_desktop_full(st);
         return;
     }
@@ -87,15 +183,21 @@ static void handle_window_click(DesktopState *st, WmWindow *w, uint32_t widx, in
         int32_t list_w = lay.list_w;
         int32_t insp_x = lay.insp_x;
 
-        if (desktop_point_in_rect(ex, ey, fx + 6, tb_y + 4, 44, 22)) {
+        if (desktop_point_in_rect(ex, ey, fx + 6, tb_y + 4, 40, 22)) {
             if (st->exp_hist_count > 0U) {
                 st->exp_hist_count--;
                 explorer_navigate(st, st->exp_hist[st->exp_hist_count], false);
             }
-        } else if (desktop_point_in_rect(ex, ey, fx + 56, tb_y + 4, 32, 22)) {
+        } else if (desktop_point_in_rect(ex, ey, fx + 50, tb_y + 4, 28, 22)) {
             explorer_navigate(st, "..", true);
-        } else if (desktop_point_in_rect(ex, ey, fx + 94, tb_y + 4, 34, 22)) {
+        } else if (desktop_point_in_rect(ex, ey, fx + 82, tb_y + 4, 32, 22)) {
             explorer_navigate(st, st->exp_dir, false);
+        } else if (desktop_point_in_rect(ex, ey, fx + 118, tb_y + 4, 48, 22)) {
+            explorer_create_new_file(st);
+        } else if (desktop_point_in_rect(ex, ey, fx + 170, tb_y + 4, 42, 22)) {
+            explorer_create_new_dir(st);
+        } else if (desktop_point_in_rect(ex, ey, fx + 216, tb_y + 4, 34, 22)) {
+            explorer_delete_selected(st);
         } else if (desktop_point_in_rect(ex, ey, fx, body_y, side_w, body_h)) {
             static const char *PLACE_PATHS[3] = {"/", "/System", "/User"};
             for (uint32_t p = 0U; p < 3U; p++) {
@@ -152,6 +254,10 @@ static void handle_window_click(DesktopState *st, WmWindow *w, uint32_t widx, in
             }
             sysmon_sample(st, true);
         }
+    } else if (widx == 4U) {
+        editor_handle_click(st, ex, ey);
+    } else if (widx == 5U) {
+        calc_handle_click(st, ex, ey);
     }
 
     wm_render_desktop_full(st);
@@ -226,7 +332,40 @@ int64_t user_main(void) {
             st->routed_events++;
 
             if (ev.type == DOS_INPUT_MOUSE_MOVE) {
-                if (st->dragging_window >= 0 && st->dragging_window < (int32_t)WM_WINDOW_COUNT) {
+                if (st->resizing_window >= 0 && st->resizing_window < (int32_t)WM_WINDOW_COUNT) {
+                    WmWindow *rw = &st->windows[st->resizing_window];
+                    int32_t old_rw = rw->w;
+                    int32_t old_rh = rw->h;
+                    int32_t old_cx = st->cursor_x;
+                    int32_t old_cy = st->cursor_y;
+
+                    if ((st->resize_edges & WM_RESIZE_RIGHT) != 0U) {
+                        int32_t nw = st->resize_orig_w + (ev.x - st->resize_start_x);
+                        int32_t max_w = fb_w - rw->x - 6;
+                        if (nw < rw->min_w) {
+                            nw = rw->min_w;
+                        }
+                        if (nw > max_w) {
+                            nw = max_w;
+                        }
+                        rw->w = nw;
+                    }
+                    if ((st->resize_edges & WM_RESIZE_BOTTOM) != 0U) {
+                        int32_t nh = st->resize_orig_h + (ev.y - st->resize_start_y);
+                        int32_t max_h = fb_h - rw->y - 68;
+                        if (nh < rw->min_h) {
+                            nh = rw->min_h;
+                        }
+                        if (nh > max_h) {
+                            nh = max_h;
+                        }
+                        rw->h = nh;
+                    }
+                    rw->maximized = false;
+                    st->cursor_x = ev.x;
+                    st->cursor_y = ev.y;
+                    present_window_motion_dirty(st, rw->x, rw->y, old_rw, old_rh, old_cx, old_cy, rw);
+                } else if (st->dragging_window >= 0 && st->dragging_window < (int32_t)WM_WINDOW_COUNT) {
                     WmWindow *dw = &st->windows[st->dragging_window];
                     int32_t old_wx = dw->x;
                     int32_t old_wy = dw->y;
@@ -249,36 +388,7 @@ int64_t user_main(void) {
                     }
                     st->cursor_x = ev.x;
                     st->cursor_y = ev.y;
-
-                    int32_t ux0 = (old_wx < dw->x) ? old_wx : dw->x;
-                    int32_t uy0 = (old_wy < dw->y) ? old_wy : dw->y;
-                    int32_t ux1 = ((old_wx + dw->w + 4) > (dw->x + dw->w + 4)) ? (old_wx + dw->w + 4) : (dw->x + dw->w + 4);
-                    int32_t uy1 = ((old_wy + dw->h + 4) > (dw->y + dw->h + 4)) ? (old_wy + dw->h + 4) : (dw->y + dw->h + 4);
-                    if (old_cx < ux0) {
-                        ux0 = old_cx;
-                    }
-                    if (old_cy < uy0) {
-                        uy0 = old_cy;
-                    }
-                    if ((old_cx + CURSOR_W) > ux1) {
-                        ux1 = old_cx + CURSOR_W;
-                    }
-                    if ((old_cy + CURSOR_H) > uy1) {
-                        uy1 = old_cy + CURSOR_H;
-                    }
-                    if (st->cursor_x < ux0) {
-                        ux0 = st->cursor_x;
-                    }
-                    if (st->cursor_y < uy0) {
-                        uy0 = st->cursor_y;
-                    }
-                    if ((st->cursor_x + CURSOR_W) > ux1) {
-                        ux1 = st->cursor_x + CURSOR_W;
-                    }
-                    if ((st->cursor_y + CURSOR_H) > uy1) {
-                        uy1 = st->cursor_y + CURSOR_H;
-                    }
-                    wm_render_desktop_dirty(st, ux0, uy0, ux1 - ux0, uy1 - uy0);
+                    present_window_motion_dirty(st, old_wx, old_wy, dw->w, dw->h, old_cx, old_cy, dw);
                 } else {
                     wm_move_cursor(st, ev.x, ev.y);
                 }
@@ -290,6 +400,7 @@ int64_t user_main(void) {
                 st->cursor_y = ev.y;
                 if (ev.pressed == 0U) {
                     st->dragging_window = -1;
+                    st->resizing_window = -1;
                     continue;
                 }
 
@@ -358,7 +469,7 @@ int64_t user_main(void) {
                     if (key == '\n') {
                         term_exec_command(st, &want_logout, &internal_shell_exit);
                         if (!internal_shell_exit && !want_logout) {
-                            if (!st->windows[0].open) {
+                            if (!st->windows[0].open || st->active_window != 0U) {
                                 wm_render_desktop_full(st);
                             } else {
                                 wm_render_desktop_dirty(st, tw->x, tw->y, tw->w + 4, tw->h + 4);
@@ -374,6 +485,14 @@ int64_t user_main(void) {
                         st->term_input[st->term_input_len] = '\0';
                         wm_render_desktop_dirty(st, tw->x, tw->y, tw->w + 4, tw->h + 4);
                     }
+                } else if (st->windows[4].open && st->active_window == 4U) {
+                    const WmWindow *ew = &st->windows[4];
+                    editor_handle_key(st, ev.ascii);
+                    wm_render_desktop_dirty(st, ew->x, ew->y, ew->w + 4, ew->h + 4);
+                } else if (st->windows[5].open && st->active_window == 5U) {
+                    const WmWindow *cw = &st->windows[5];
+                    calc_handle_key(st, ev.ascii);
+                    wm_render_desktop_dirty(st, cw->x, cw->y, cw->w + 4, cw->h + 4);
                 }
             }
         }

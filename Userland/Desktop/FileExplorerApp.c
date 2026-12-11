@@ -34,8 +34,10 @@ void explorer_refresh_selection_preview(DesktopState *st) {
         (void)user_strcpy_bounded(st->exp_preview, "ELF64 Ring-3 App\nDouble-Click Or\nClick Run Program.", sizeof(st->exp_preview));
     } else {
         int64_t got = dos_fs_read(full_path, st->exp_preview, sizeof(st->exp_preview) - 1U);
-        if (got <= 0LL) {
-            (void)user_strcpy_bounded(st->exp_preview, "(Empty Or Binary)", sizeof(st->exp_preview));
+        if (got < 0LL) {
+            (void)user_strcpy_bounded(st->exp_preview, "(Unreadable File)", sizeof(st->exp_preview));
+        } else if (got == 0LL) {
+            (void)user_strcpy_bounded(st->exp_preview, "(Empty Text File)\nClick Edit File.", sizeof(st->exp_preview));
         } else {
             st->exp_preview[(size_t)got] = '\0';
         }
@@ -136,9 +138,75 @@ void explorer_open_selected(DesktopState *st) {
     }
 
     explorer_refresh_selection_preview(st);
-    term_push_line(st, full_path);
-    term_push_multiline(st, st->exp_preview);
-    (void)user_strcpy_bounded(st->exp_status, "Opened In Preview & Terminal", sizeof(st->exp_status));
+    editor_open_file(st, full_path);
+    wm_bring_to_front(st, 4U);
+    (void)user_strcpy_bounded(st->exp_status, "Opened In Text Editor", sizeof(st->exp_status));
+}
+
+void explorer_create_new_file(DesktopState *st) {
+    char num[12];
+    char name[32];
+    char full_path[TERM_CWD_MAX];
+    const char *dir = (user_strcmp(st->exp_dir, "/System") == 0) ? "/User" : st->exp_dir;
+    st->file_create_seq++;
+    (void)user_strcpy_bounded(name, "File", sizeof(name));
+    desktop_u64_to_dec((uint64_t)st->file_create_seq, num, sizeof(num));
+    desktop_str_append(name, sizeof(name), num);
+    desktop_str_append(name, sizeof(name), ".txt");
+    desktop_resolve_vfs_path(dir, name, full_path, sizeof(full_path));
+
+    const char *seed = "New File Created In Durgonix OS File Explorer.\n";
+    if (dos_fs_write(full_path, seed, user_strlen(seed)) < 0LL) {
+        (void)user_strcpy_bounded(st->exp_status, "Error: Could Not Create File", sizeof(st->exp_status));
+        return;
+    }
+    explorer_navigate(st, dir, false);
+    for (int64_t r = 0LL; r < st->exp_count; r++) {
+        if (user_strcmp(st->exp_entries[r].name, name) == 0) {
+            st->exp_selected = (int32_t)r;
+            explorer_refresh_selection_preview(st);
+            break;
+        }
+    }
+    (void)user_strcpy_bounded(st->exp_status, "Created ", sizeof(st->exp_status));
+    desktop_str_append(st->exp_status, sizeof(st->exp_status), full_path);
+}
+
+void explorer_create_new_dir(DesktopState *st) {
+    char num[12];
+    char name[32];
+    char full_path[TERM_CWD_MAX];
+    const char *dir = (user_strcmp(st->exp_dir, "/System") == 0) ? "/User" : st->exp_dir;
+    st->dir_create_seq++;
+    (void)user_strcpy_bounded(name, "Folder", sizeof(name));
+    desktop_u64_to_dec((uint64_t)st->dir_create_seq, num, sizeof(num));
+    desktop_str_append(name, sizeof(name), num);
+    desktop_resolve_vfs_path(dir, name, full_path, sizeof(full_path));
+
+    if (dos_fs_mkdir(full_path) != SYSCALL_OK) {
+        (void)user_strcpy_bounded(st->exp_status, "Error: Could Not Create Folder", sizeof(st->exp_status));
+        return;
+    }
+    explorer_navigate(st, dir, false);
+    (void)user_strcpy_bounded(st->exp_status, "Created ", sizeof(st->exp_status));
+    desktop_str_append(st->exp_status, sizeof(st->exp_status), full_path);
+}
+
+void explorer_delete_selected(DesktopState *st) {
+    if (st->exp_selected < 0 || (int64_t)st->exp_selected >= st->exp_count) {
+        return;
+    }
+    const DosDirEntry *ent = &st->exp_entries[st->exp_selected];
+    char full_path[TERM_CWD_MAX];
+    desktop_resolve_vfs_path(st->exp_dir, ent->name, full_path, sizeof(full_path));
+
+    if (dos_fs_remove(full_path) != SYSCALL_OK) {
+        (void)user_strcpy_bounded(st->exp_status, "Protected Or Non-Empty Item", sizeof(st->exp_status));
+        return;
+    }
+    explorer_navigate(st, st->exp_dir, false);
+    (void)user_strcpy_bounded(st->exp_status, "Deleted ", sizeof(st->exp_status));
+    desktop_str_append(st->exp_status, sizeof(st->exp_status), full_path);
 }
 
 void draw_files_interior(DesktopState *st) {
@@ -178,26 +246,45 @@ void draw_files_interior(DesktopState *st) {
     gfx_fill_rect(s, ix, tb_y, iw, 30, bar_bg);
     gfx_draw_rect(s, ix, tb_y, iw, 30, border);
 
-    gfx_fill_rect(s, ix + 6, tb_y + 4, 44, 22, (st->exp_hist_count > 0U) ? btn_bg : gfx_rgb(s, 20U, 26U, 36U));
-    gfx_draw_rect(s, ix + 6, tb_y + 4, 44, 22, border);
-    gfx_draw_text(s, ix + 12, tb_y + 11, "Back", (st->exp_hist_count > 0U) ? white : muted, bar_bg, false, 1);
+    gfx_fill_rect(s, ix + 6, tb_y + 4, 40, 22, (st->exp_hist_count > 0U) ? btn_bg : gfx_rgb(s, 20U, 26U, 36U));
+    gfx_draw_rect(s, ix + 6, tb_y + 4, 40, 22, border);
+    gfx_draw_text(s, ix + 10, tb_y + 11, "Back", (st->exp_hist_count > 0U) ? white : muted, bar_bg, false, 1);
 
-    gfx_fill_rect(s, ix + 56, tb_y + 4, 32, 22, btn_bg);
-    gfx_draw_rect(s, ix + 56, tb_y + 4, 32, 22, border);
-    gfx_draw_text(s, ix + 64, tb_y + 11, "Up", white, bar_bg, false, 1);
+    gfx_fill_rect(s, ix + 50, tb_y + 4, 28, 22, btn_bg);
+    gfx_draw_rect(s, ix + 50, tb_y + 4, 28, 22, border);
+    gfx_draw_text(s, ix + 56, tb_y + 11, "Up", white, bar_bg, false, 1);
 
-    gfx_fill_rect(s, ix + 94, tb_y + 4, 34, 22, btn_bg);
-    gfx_draw_rect(s, ix + 94, tb_y + 4, 34, 22, border);
-    gfx_draw_text(s, ix + 99, tb_y + 11, "Ref", cyan, bar_bg, false, 1);
+    gfx_fill_rect(s, ix + 82, tb_y + 4, 32, 22, btn_bg);
+    gfx_draw_rect(s, ix + 82, tb_y + 4, 32, 22, border);
+    gfx_draw_text(s, ix + 86, tb_y + 11, "Ref", cyan, bar_bg, false, 1);
 
-    int32_t addr_x = ix + 136;
-    int32_t addr_w = iw - 142;
-    gfx_fill_rect(s, addr_x, tb_y + 4, addr_w, 22, gfx_rgb(s, 9U, 13U, 20U));
-    gfx_draw_rect(s, addr_x, tb_y + 4, addr_w, 22, border);
-    char addr_txt[64];
-    (void)user_strcpy_bounded(addr_txt, "DFS:", sizeof(addr_txt));
-    desktop_str_append(addr_txt, sizeof(addr_txt), st->exp_dir);
-    gfx_draw_text(s, addr_x + 8, tb_y + 11, addr_txt, gold, bar_bg, false, 1);
+    gfx_fill_rect(s, ix + 118, tb_y + 4, 48, 22, gfx_rgb(s, 20U, 83U, 45U));
+    gfx_draw_rect(s, ix + 118, tb_y + 4, 48, 22, green);
+    gfx_draw_text(s, ix + 122, tb_y + 11, "+File", white, bar_bg, false, 1);
+
+    gfx_fill_rect(s, ix + 170, tb_y + 4, 42, 22, gfx_rgb(s, 30U, 64U, 136U));
+    gfx_draw_rect(s, ix + 170, tb_y + 4, 42, 22, cyan);
+    gfx_draw_text(s, ix + 174, tb_y + 11, "+Dir", white, bar_bg, false, 1);
+
+    gfx_fill_rect(s, ix + 216, tb_y + 4, 34, 22, gfx_rgb(s, 127U, 29U, 29U));
+    gfx_draw_rect(s, ix + 216, tb_y + 4, 34, 22, gfx_rgb(s, 248U, 113U, 113U));
+    gfx_draw_text(s, ix + 221, tb_y + 11, "Del", white, bar_bg, false, 1);
+
+    int32_t addr_x = ix + 256;
+    int32_t addr_w = iw - 262;
+    if (addr_w > 30) {
+        gfx_fill_rect(s, addr_x, tb_y + 4, addr_w, 22, gfx_rgb(s, 9U, 13U, 20U));
+        gfx_draw_rect(s, addr_x, tb_y + 4, addr_w, 22, border);
+        char addr_txt[64];
+        size_t max_addr = (size_t)((addr_w - 16) / 8);
+        if (max_addr >= sizeof(addr_txt)) {
+            max_addr = sizeof(addr_txt) - 1U;
+        }
+        (void)user_strcpy_bounded(addr_txt, "DFS:", sizeof(addr_txt));
+        desktop_str_append(addr_txt, sizeof(addr_txt), st->exp_dir);
+        addr_txt[max_addr] = '\0';
+        gfx_draw_text(s, addr_x + 8, tb_y + 11, addr_txt, gold, bar_bg, false, 1);
+    }
 
     gfx_fill_rect(s, ix, body_y, side_w, body_h, pane_bg);
     gfx_draw_rect(s, ix, body_y, side_w, body_h, border);
@@ -344,7 +431,7 @@ void draw_files_interior(DesktopState *st) {
         }
 
         const char *act_label = (sel_ent->node_type == DOS_USER_NODE_DIR) ? "Open Folder"
-                              : (desktop_str_ends_with(sel_ent->name, ".elf") ? "Run Program" : "View File");
+                              : (desktop_str_ends_with(sel_ent->name, ".elf") ? "Run Program" : "Edit File");
         int32_t ab_x = insp_x + 12;
         int32_t ab_y = body_y + body_h - 34;
         int32_t ab_w = insp_w - 24;

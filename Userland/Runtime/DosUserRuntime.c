@@ -64,6 +64,21 @@ int64_t dos_fs_read(const char *file_path, void *buf, size_t max_bytes) {
                          (uint64_t)max_bytes);
 }
 
+int64_t dos_fs_write(const char *file_path, const void *buf, size_t len) {
+    return user_syscall3(SYS_FS_WRITE,
+                         (uint64_t)(uintptr_t)file_path,
+                         (uint64_t)(uintptr_t)buf,
+                         (uint64_t)len);
+}
+
+int64_t dos_fs_mkdir(const char *dir_path) {
+    return user_syscall1(SYS_FS_MKDIR, (uint64_t)(uintptr_t)dir_path);
+}
+
+int64_t dos_fs_remove(const char *path) {
+    return user_syscall1(SYS_FS_REMOVE, (uint64_t)(uintptr_t)path);
+}
+
 int64_t dos_net_info(DosNetInfo *out_info) {
     return user_syscall1(SYS_NET_INFO, (uint64_t)(uintptr_t)out_info);
 }

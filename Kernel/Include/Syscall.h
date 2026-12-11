@@ -33,6 +33,9 @@
 #define SYS_GFX_MAP     21ULL
 #define SYS_INPUT_POLL  22ULL
 #define SYS_POWEROFF    23ULL
+#define SYS_FS_WRITE    24ULL
+#define SYS_FS_MKDIR    25ULL
+#define SYS_FS_REMOVE   26ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -40,6 +43,7 @@
 #define SYSCALL_ERR_NOSYS       (-3LL)
 #define SYSCALL_ERR_NOT_FOUND   (-4LL)
 #define SYSCALL_ERR_IO          (-5LL)
+#define SYSCALL_ERR_EXISTS      (-6LL)
 
 #define USER_SPACE_MIN_ADDR     0x0000000000001000ULL
 #define USER_SPACE_MAX_ADDR     0x0000800000000000ULL

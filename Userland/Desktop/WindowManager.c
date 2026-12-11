@@ -396,6 +396,27 @@ static void draw_net_icon(DosGfxSurface *s, int32_t x, int32_t y) {
     gfx_draw_line(s, x + 16, y + 6, x + 16, y + 20, cyan);
 }
 
+static void draw_editor_icon(DosGfxSurface *s, int32_t x, int32_t y) {
+    uint32_t bg = gfx_rgb(s, 24U, 34U, 52U);
+    uint32_t gold = gfx_rgb(s, 251U, 191U, 36U);
+    uint32_t line_col = gfx_rgb(s, 148U, 163U, 184U);
+    gfx_fill_rect(s, x + 4, y + 1, 24, 24, bg);
+    gfx_draw_rect(s, x + 4, y + 1, 24, 24, gold);
+    gfx_draw_line(s, x + 8, y + 7, x + 23, y + 7, gold);
+    gfx_draw_line(s, x + 8, y + 12, x + 23, y + 12, line_col);
+    gfx_draw_line(s, x + 8, y + 17, x + 18, y + 17, line_col);
+}
+
+static void draw_calc_icon(DosGfxSurface *s, int32_t x, int32_t y) {
+    uint32_t bg = gfx_rgb(s, 16U, 42U, 44U);
+    uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
+    uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
+    gfx_fill_rect(s, x + 4, y + 1, 24, 24, bg);
+    gfx_draw_rect(s, x + 4, y + 1, 24, 24, cyan);
+    gfx_fill_rect(s, x + 7, y + 4, 18, 5, gfx_rgb(s, 10U, 16U, 24U));
+    gfx_draw_text(s, x + 8, y + 13, "+-", green, bg, false, 1);
+}
+
 static void draw_window(DesktopState *st, uint32_t win_idx) {
     const WmWindow *win = &st->windows[win_idx];
     if (!win->open) {
@@ -414,8 +435,15 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
     gfx_draw_rect(s, win->x, win->y, win->w, win->h, border);
     gfx_draw_text(s, win->x + 12, win->y + 10, win->title, gfx_rgb(s, 248U, 250U, 252U), title_bg, false, 1);
 
-    int32_t cx = win->x + win->w - 24;
+    /* Maximize / Restore Button ([+] / [-]) */
+    int32_t mx = win->x + win->w - 48;
     int32_t cy = win->y + 4;
+    gfx_fill_rect(s, mx, cy, 20, 20, gfx_rgb(s, 44U, 64U, 96U));
+    gfx_draw_rect(s, mx, cy, 20, 20, gfx_rgb(s, 148U, 163U, 184U));
+    gfx_draw_text(s, mx + 6, cy + 6, win->maximized ? "o" : "+", gfx_rgb(s, 255U, 255U, 255U), title_bg, false, 1);
+
+    /* Close Button ([X]) */
+    int32_t cx = win->x + win->w - 24;
     gfx_fill_rect(s, cx, cy, 20, 20, gfx_rgb(s, 186U, 58U, 66U));
     gfx_draw_text(s, cx + 6, cy + 6, "X", gfx_rgb(s, 255U, 255U, 255U), title_bg, false, 1);
 
@@ -425,8 +453,22 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
         draw_sysmon_interior(st);
     } else if (win_idx == 2U) {
         draw_files_interior(st);
-    } else {
+    } else if (win_idx == 3U) {
         draw_network_interior(st);
+    } else if (win_idx == 4U) {
+        draw_editor_interior(st);
+    } else {
+        draw_calculator_interior(st);
+    }
+
+    /* Bottom-Right Resize Grip */
+    if (!win->maximized) {
+        uint32_t grip = active ? gfx_rgb(s, 148U, 197U, 255U) : gfx_rgb(s, 100U, 116U, 139U);
+        int32_t gx1 = win->x + win->w - 3;
+        int32_t gy1 = win->y + win->h - 3;
+        gfx_draw_line(s, gx1 - 10, gy1, gx1, gy1 - 10, grip);
+        gfx_draw_line(s, gx1 - 6, gy1, gx1, gy1 - 6, grip);
+        gfx_draw_line(s, gx1 - 2, gy1, gx1, gy1 - 2, grip);
     }
 }
 
@@ -464,8 +506,12 @@ static void wm_render_desktop_scene(DesktopState *st) {
             draw_term_icon(s, ico_x, ico_y);
         } else if (ic == 2U) {
             draw_mon_icon(s, ico_x, ico_y);
-        } else {
+        } else if (ic == 3U) {
             draw_net_icon(s, ico_x, ico_y);
+        } else if (ic == 4U) {
+            draw_editor_icon(s, ico_x, ico_y);
+        } else {
+            draw_calc_icon(s, ico_x, ico_y);
         }
         int32_t lbl_x = di->x + ((di->w - ((int32_t)user_strlen(di->label) * 8)) / 2);
         gfx_draw_text(s, lbl_x, di->y + 46, di->label, white, desktop_bg, false, 1);
@@ -510,7 +556,7 @@ static void wm_render_desktop_scene(DesktopState *st) {
         draw_window(st, st->z_order[z]);
     }
 
-    int32_t dock_bar_w = 572;
+    int32_t dock_bar_w = 708;
     int32_t dock_bar_x = (fb_w - dock_bar_w) / 2;
     int32_t dock_bar_y = fb_h - 62;
     gfx_fill_rect(s, dock_bar_x, dock_bar_y, dock_bar_w, DOCK_BAR_HEIGHT, gfx_rgb(s, 10U, 15U, 23U));
@@ -554,6 +600,32 @@ void wm_bring_to_front(DesktopState *st, uint32_t win_idx) {
     st->z_order[WM_WINDOW_COUNT - 1U] = win_idx;
     st->active_window = win_idx;
     st->windows[win_idx].open = true;
+}
+
+void wm_toggle_maximize(DesktopState *st, uint32_t win_idx) {
+    if (st == NULL || win_idx >= WM_WINDOW_COUNT) {
+        return;
+    }
+    WmWindow *w = &st->windows[win_idx];
+    int32_t fb_w = (int32_t)st->gfx.fb.width;
+    int32_t fb_h = (int32_t)st->gfx.fb.height;
+    if (!w->maximized) {
+        w->restore_x = w->x;
+        w->restore_y = w->y;
+        w->restore_w = w->w;
+        w->restore_h = w->h;
+        w->x = 12;
+        w->y = TOP_BAR_HEIGHT + 6;
+        w->w = fb_w - 24;
+        w->h = fb_h - TOP_BAR_HEIGHT - 74;
+        w->maximized = true;
+    } else {
+        w->x = w->restore_x;
+        w->y = w->restore_y;
+        w->w = w->restore_w;
+        w->h = w->restore_h;
+        w->maximized = false;
+    }
 }
 
 bool wm_verify_rendered_pixels(const DesktopState *st) {
