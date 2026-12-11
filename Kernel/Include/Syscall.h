@@ -32,6 +32,7 @@
 #define SYS_GFX_INFO    20ULL
 #define SYS_GFX_MAP     21ULL
 #define SYS_INPUT_POLL  22ULL
+#define SYS_POWEROFF    23ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)

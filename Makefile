@@ -130,7 +130,7 @@ LDFLAGS := \
 	-z noexecstack \
 	-T $(LINKER_LD)
 
-.PHONY: all kernel bootloader iso boot-disk run run-gui debug test test-reboot test-boot-fail test-disk-boot test-exception test-pagefault clean distclean check-tools
+.PHONY: all kernel bootloader iso boot-disk run run-gui run-window debug test test-reboot test-boot-fail test-disk-boot test-exception test-pagefault clean distclean check-tools
 
 all: $(ISO_IMAGE) $(BOOT_DISK_IMG)
 
@@ -326,7 +326,10 @@ run: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/RunQEMU.sh $(ISO_IMAGE)
 
 run-gui: $(ISO_IMAGE) $(TEST_DISK)
-	DISPLAY=$${DISPLAY:-:0} DOS_QEMU_DISPLAY=gtk ./Scripts/RunQEMU.sh $(ISO_IMAGE)
+	DISPLAY=$${DISPLAY:-:0} DOS_QEMU_DISPLAY="sdl,show-cursor=off,window-close=on" DOS_QEMU_FULLSCREEN=1 ./Scripts/RunQEMU.sh $(ISO_IMAGE)
+
+run-window: $(ISO_IMAGE) $(TEST_DISK)
+	DISPLAY=$${DISPLAY:-:0} DOS_QEMU_DISPLAY="sdl,show-cursor=off,window-close=on" ./Scripts/RunQEMU.sh $(ISO_IMAGE)
 
 debug: $(ISO_IMAGE) $(TEST_DISK)
 	./Scripts/DebugQEMU.sh $(ISO_IMAGE)
@@ -410,7 +413,7 @@ test-exception:
 	@$(MAKE) clean
 	@$(MAKE) EXTRA_CFLAGS="-DDOS_TEST_FAULT_UD" $(ISO_IMAGE)
 	@rm -f $(BUILD_DIR)/SerialException.log
-	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialException.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
+	@DOS_QEMU_NO_REBOOT=1 DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialException.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
 	@test -s $(BUILD_DIR)/SerialException.log || (echo "[DOS TEST] FAIL: Empty Exception Log" && exit 1)
 	@grep -q "\[DOS EXCEPTION\] UNHANDLED CPU EXCEPTION" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing Exception Banner" && exit 1)
 	@grep -q "Vector: 6 (#UD - Invalid Opcode)" $(BUILD_DIR)/SerialException.log || (cat $(BUILD_DIR)/SerialException.log && echo "[DOS TEST] FAIL: Missing #UD Vector Line" && exit 1)
@@ -426,7 +429,7 @@ test-pagefault:
 	@$(MAKE) clean
 	@$(MAKE) EXTRA_CFLAGS="-DDOS_TEST_FAULT_PF" $(ISO_IMAGE)
 	@rm -f $(BUILD_DIR)/SerialPageFault.log
-	@DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialPageFault.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
+	@DOS_QEMU_NO_REBOOT=1 DOS_QEMU_TIMEOUT=12s DOS_SERIAL_LOG=$(BUILD_DIR)/SerialPageFault.log ./Scripts/RunQEMU.sh $(ISO_IMAGE) || true
 	@test -s $(BUILD_DIR)/SerialPageFault.log || (echo "[DOS TEST] FAIL: Empty Page-Fault Log" && exit 1)
 	@grep -q "Vector: 14 (#PF - Page Fault)" $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Missing #PF Vector Line" && exit 1)
 	@grep -q "Page Fault Address (CR2): 0x0000000060000000" $(BUILD_DIR)/SerialPageFault.log || (cat $(BUILD_DIR)/SerialPageFault.log && echo "[DOS TEST] FAIL: Missing CR2 Fault Address" && exit 1)

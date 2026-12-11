@@ -50,10 +50,10 @@ static void test_read_only_stage(const BlockDevice *disk) {
     }
     (void)vfs_close(handle);
 
-    /* Directory Listing And Invalid Path Handling. */
+    /* Directory Listing And Invalid Path Handling (Handles Both Fresh And Reboot-Persisted Disks). */
     VfsDirEntryInfo root_entries[8];
     size_t root_count = 0U;
-    if (vfs_list_directory("/", root_entries, 8U, &root_count) != VFS_OK || root_count != 2U) {
+    if (vfs_list_directory("/", root_entries, 8U, &root_count) != VFS_OK || root_count < 2U) {
         KERNEL_PANIC("VFS Root Directory Listing Mismatch");
     }
 
@@ -87,7 +87,8 @@ static void test_read_write_stage(const BlockDevice *disk) {
         KERNEL_PANIC("DFS Allowed Removing Non-Empty Directory");
     }
 
-    if (vfs_create_directory("/User") != VFS_OK) {
+    VfsStatus user_dir_status = vfs_create_directory("/User");
+    if (user_dir_status != VFS_OK && user_dir_status != VFS_ERR_ALREADY_EXISTS) {
         KERNEL_PANIC("DFS Failed To Create /User Directory");
     }
     if (vfs_create_directory("/User") != VFS_ERR_ALREADY_EXISTS) {

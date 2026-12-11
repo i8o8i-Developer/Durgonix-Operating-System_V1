@@ -47,6 +47,7 @@ static void cmd_help(void) {
     user_println("  pid         - Show Current Shell Process ID");
     user_println("  echo <text> - Print Text To Console");
     user_println("  reboot      - Reboot System Platform");
+    user_println("  poweroff    - Shut Down System Platform");
     user_println("  exit        - Exit User-Space Shell Cleanly");
 }
 
@@ -290,6 +291,9 @@ int64_t user_main(void) {
         } else if (user_strcmp(cmd, "reboot") == 0) {
             user_println("[DOS SHELL] Initiating System Reboot...");
             dos_reboot();
+        } else if (user_strcmp(cmd, "poweroff") == 0) {
+            user_println("[DOS SHELL] Initiating System Power Off...");
+            dos_poweroff();
         } else if (user_strcmp(cmd, "exit") == 0) {
             user_println("[DOS SHELL] Exiting User-Space Shell...");
             return 0;

@@ -248,6 +248,17 @@ static void handle_sys_reboot(void) {
     cpu_halt_forever();
 }
 
+__attribute__((noreturn))
+static void handle_sys_poweroff(void) {
+    cpu_disable_interrupts();
+    serial_write_line("[DOS POWER] Power Off Requested Via System Call; Halting Platform...");
+
+    port_out_u16(0x0604U, 0x2000U); /* QEMU Q35 / Bochs ACPI PM1a_CNT S5 Power Off */
+    port_out_u16(0xB004U, 0x2000U); /* QEMU PIIX4 ACPI S5 Power Off */
+    port_out_u16(0x4004U, 0x3400U); /* VirtualBox ACPI S5 Fallback */
+    cpu_halt_forever();
+}
+
 static int64_t handle_sys_exec(const ActiveUserProcess *proc,
                                uint64_t user_path_ptr,
                                uint64_t user_status_ptr) {
@@ -754,6 +765,9 @@ void syscall_dispatch(SyscallFrame *frame) {
             break;
         case SYS_INPUT_POLL:
             frame->rax = (uint64_t)handle_sys_input_poll(proc, frame->rdi, frame->rsi);
+            break;
+        case SYS_POWEROFF:
+            handle_sys_poweroff();
             break;
         default:
             frame->rax = (uint64_t)SYSCALL_ERR_NOSYS;

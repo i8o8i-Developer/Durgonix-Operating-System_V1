@@ -30,6 +30,7 @@
 #define SYS_GFX_INFO    20ULL
 #define SYS_GFX_MAP     21ULL
 #define SYS_INPUT_POLL  22ULL
+#define SYS_POWEROFF    23ULL
 
 #define SYSCALL_OK              0LL
 #define SYSCALL_ERR_INVALID_ARG (-1LL)
@@ -158,6 +159,8 @@ void dos_exit(int64_t status);
 int64_t dos_meminfo(DosMemInfo *out_info);
 __attribute__((noreturn))
 void dos_reboot(void);
+__attribute__((noreturn))
+void dos_poweroff(void);
 int64_t dos_exec(const char *elf_path, DosProcessStatus *out_status);
 int64_t dos_fs_list(const char *dir_path, DosDirEntry *entries, size_t max_entries);
 int64_t dos_fs_read(const char *file_path, void *buf, size_t max_bytes);

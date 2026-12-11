@@ -163,7 +163,9 @@ send_command() {
     wait_for_pattern "${expected}" 120
 }
 
-wait_for_pattern "\[DOS DESKTOP\] Rendered Desktop, Dock, Terminal, And Cursor \(PixelVerify=PASS\)" 180
+wait_for_pattern "\[DOS DESKTOP\] Login Screen Ready" 180
+printf 'dos\n' >&3
+wait_for_pattern "\[DOS DESKTOP\] Rendered Desktop, Dock, Terminal, And Cursor \(PixelVerify=PASS\)" 100
 
 if [ "${MODE}" = "reboot" ]; then
     printf 'reboot\n' >&3
@@ -179,6 +181,9 @@ send_command "cat Readme.txt" "\[DOS DESKTOP\] Terminal Command Executed: cat"
 send_command "cd System" "\[DOS DESKTOP\] Terminal Command Executed: cd"
 send_command "run HelloUser.elf" "\[DOS DESKTOP\] Terminal Command Executed: run"
 send_command "cd /" "\[DOS DESKTOP\] Terminal Command Executed: cd"
+send_command "logout" "\[DOS DESKTOP\] Login Screen Ready"
+printf 'dos\n' >&3
+wait_for_pattern "\[DOS DESKTOP\] User Authenticated: admin" 100
 send_command "tty-shell" "\[DOS SHELL\] Type 'help' For Commands\."
 
 send_command "help" "\[DOS SHELL\] Built-In Commands:"

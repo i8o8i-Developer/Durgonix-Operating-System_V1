@@ -36,6 +36,14 @@ void dos_reboot(void) {
     }
 }
 
+__attribute__((noreturn))
+void dos_poweroff(void) {
+    (void)user_syscall0(SYS_POWEROFF);
+    for (;;) {
+        __asm__ volatile("pause");
+    }
+}
+
 int64_t dos_exec(const char *elf_path, DosProcessStatus *out_status) {
     return user_syscall2(SYS_EXEC,
                          (uint64_t)(uintptr_t)elf_path,

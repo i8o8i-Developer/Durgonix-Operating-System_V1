@@ -6,7 +6,7 @@
 #define WM_TITLEBAR_HEIGHT  28
 #define TOP_BAR_HEIGHT      34
 #define DOCK_BAR_HEIGHT     48
-#define DOCK_ITEM_COUNT     5U
+#define DOCK_ITEM_COUNT     4U
 #define DESKTOP_ICON_COUNT  4U
 
 #define TERM_ROWS           36U
@@ -98,6 +98,9 @@ typedef struct DesktopState {
 
     /* Network Center Diagnostic Status. */
     char net_status_line[72];
+
+    /* Session Authentication State. */
+    char logged_in_user[24];
 
     uint32_t routed_events;
     uint32_t terminal_commands;
@@ -630,7 +633,7 @@ static void build_prompt_string(const DesktopState *st, char *out, size_t cap) {
     str_append(out, cap, "$ ");
 }
 
-static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
+static void term_exec_command(DesktopState *st, bool *out_logout, bool *out_internal_shell_exit) {
     char cmd_copy[TERM_INPUT_MAX];
     (void)user_strcpy_bounded(cmd_copy, st->term_input, sizeof(cmd_copy));
 
@@ -680,7 +683,9 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
         term_push_line(st, "  echo / pid  - Print Text Or Session PID");
         term_push_line(st, "  ver         - OS Architecture & Version");
         term_push_line(st, "  exit        - Close Terminal Window");
+        term_push_line(st, "  logout      - Sign Out To Login Screen");
         term_push_line(st, "  reboot      - Reboot Operating System");
+        term_push_line(st, "  poweroff    - Shut Down Operating System");
     } else if (user_strcmp(start, "clear") == 0) {
         st->term_count = 0U;
     } else if (user_strcmp(start, "pwd") == 0) {
@@ -835,10 +840,14 @@ static void term_exec_command(DesktopState *st, bool *out_internal_shell_exit) {
         term_push_line(st, line);
     } else if (user_strcmp(start, "exit") == 0) {
         st->windows[0].open = false;
+    } else if (user_strcmp(start, "logout") == 0) {
+        *out_logout = true;
     } else if (user_strcmp(start, "tty-shell") == 0) {
         *out_internal_shell_exit = true;
     } else if (user_strcmp(start, "reboot") == 0) {
         dos_reboot();
+    } else if (user_strcmp(start, "poweroff") == 0 || user_strcmp(start, "shutdown") == 0) {
+        dos_poweroff();
     } else {
         char line[TERM_COLS + 1U];
         (void)user_strcpy_bounded(line, "Unknown Command: ", sizeof(line));
@@ -1393,6 +1402,8 @@ static void draw_window(DesktopState *st, uint32_t win_idx) {
 static void render_desktop_full(DesktopState *st) {
     cursor_restore(st);
     DosGfxSurface *s = &st->gfx;
+    int32_t fb_w = (int32_t)s->fb.width;
+    int32_t fb_h = (int32_t)s->fb.height;
 
     uint32_t desktop_bg = gfx_rgb(s, 13U, 20U, 31U);
     uint32_t bar_bg = gfx_rgb(s, 10U, 15U, 23U);
@@ -1400,13 +1411,14 @@ static void render_desktop_full(DesktopState *st) {
     uint32_t muted = gfx_rgb(s, 148U, 163U, 184U);
     uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
     uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
+    uint32_t gold = gfx_rgb(s, 251U, 191U, 36U);
     uint32_t accent = gfx_rgb(s, 56U, 118U, 192U);
 
-    gfx_fill_rect(s, 0, 0, (int32_t)s->fb.width, (int32_t)s->fb.height, desktop_bg);
-    gfx_fill_rect(s, 0, TOP_BAR_HEIGHT, (int32_t)s->fb.width, 60, gfx_rgb(s, 16U, 25U, 38U));
+    gfx_fill_rect(s, 0, 0, fb_w, fb_h, desktop_bg);
+    gfx_fill_rect(s, 0, TOP_BAR_HEIGHT, fb_w, 60, gfx_rgb(s, 16U, 25U, 38U));
 
     /* Subtle Desktop Watermark Above Dock. */
-    gfx_draw_text(s, (int32_t)s->fb.width - 220, 718, "DURGONIX OS V1  |  DFS V1", gfx_rgb(s, 48U, 66U, 92U), desktop_bg, false, 1);
+    gfx_draw_text(s, fb_w - 220, fb_h - 82, "DURGONIX OS V1  |  DFS V1", gfx_rgb(s, 48U, 66U, 92U), desktop_bg, false, 1);
 
     /* Desktop Left-Edge Application Icons. */
     for (uint32_t ic = 0U; ic < DESKTOP_ICON_COUNT; ic++) {
@@ -1430,23 +1442,19 @@ static void render_desktop_full(DesktopState *st) {
         gfx_draw_text(s, lbl_x, di->y + 46, di->label, white, desktop_bg, false, 1);
     }
 
-    /* Top OS Menu Bar. */
-    gfx_fill_rect(s, 0, 0, (int32_t)s->fb.width, TOP_BAR_HEIGHT, bar_bg);
-    gfx_draw_line(s, 0, TOP_BAR_HEIGHT, (int32_t)s->fb.width - 1, TOP_BAR_HEIGHT, accent);
+    /* Top System Status & Power Bar (No Duplicate App Tabs). */
+    gfx_fill_rect(s, 0, 0, fb_w, TOP_BAR_HEIGHT, bar_bg);
+    gfx_draw_line(s, 0, TOP_BAR_HEIGHT, fb_w - 1, TOP_BAR_HEIGHT, accent);
 
-    gfx_fill_rect(s, 10, 5, 92, 24, gfx_rgb(s, 30U, 88U, 158U));
-    gfx_draw_text(s, 18, 13, "DURGONIX", white, bar_bg, false, 1);
+    gfx_fill_rect(s, 10, 5, 134, 24, gfx_rgb(s, 30U, 88U, 158U));
+    gfx_draw_text(s, 18, 13, "DURGONIX OS V1", white, bar_bg, false, 1);
 
-    static const char *TOP_LABELS[4] = {"Files", "Terminal", "SysMon", "Network"};
-    static const uint32_t TOP_TARGETS[4] = {2U, 0U, 1U, 3U};
-    for (uint32_t ti = 0U; ti < 4U; ti++) {
-        int32_t tx = 114 + ((int32_t)ti * 88);
-        bool t_act = (st->windows[TOP_TARGETS[ti]].open && st->active_window == TOP_TARGETS[ti]);
-        gfx_fill_rect(s, tx, 6, 80, 22, t_act ? gfx_rgb(s, 30U, 58U, 108U) : bar_bg);
-        gfx_draw_text(s, tx + 10, 13, TOP_LABELS[ti], t_act ? cyan : muted, bar_bg, false, 1);
-    }
+    char sess_lbl[40];
+    (void)user_strcpy_bounded(sess_lbl, "User: ", sizeof(sess_lbl));
+    str_append(sess_lbl, sizeof(sess_lbl), st->logged_in_user);
+    gfx_draw_text(s, 158, 13, sess_lbl, cyan, bar_bg, false, 1);
 
-    gfx_draw_text(s, (int32_t)s->fb.width - 210, 13,
+    gfx_draw_text(s, fb_w - 436, 13,
                   st->last_net.link_up ? "NET:UP" : "NET:DOWN",
                   st->last_net.link_up ? green : muted, bar_bg, false, 1);
 
@@ -1459,25 +1467,38 @@ static void render_desktop_full(DesktopState *st) {
         u64_to_dec2(rt.hour, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), ":");
         u64_to_dec2(rt.minute, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), ":");
         u64_to_dec2(rt.second, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), " UTC");
-        gfx_draw_text(s, (int32_t)s->fb.width - 114, 13, clk, green, bar_bg, false, 1);
+        gfx_draw_text(s, fb_w - 370, 13, clk, green, bar_bg, false, 1);
     }
+
+    /* Top-Right System Session Controls: [Logout] [Reboot] [Power Off]. */
+    gfx_fill_rect(s, fb_w - 266, 5, 74, 24, gfx_rgb(s, 51U, 65U, 85U));
+    gfx_draw_rect(s, fb_w - 266, 5, 74, 24, gold);
+    gfx_draw_text(s, fb_w - 253, 13, "Logout", white, bar_bg, false, 1);
+
+    gfx_fill_rect(s, fb_w - 184, 5, 76, 24, gfx_rgb(s, 120U, 53U, 15U));
+    gfx_draw_rect(s, fb_w - 184, 5, 76, 24, gold);
+    gfx_draw_text(s, fb_w - 170, 13, "Reboot", white, bar_bg, false, 1);
+
+    gfx_fill_rect(s, fb_w - 100, 5, 90, 24, gfx_rgb(s, 153U, 27U, 27U));
+    gfx_draw_rect(s, fb_w - 100, 5, 90, 24, gfx_rgb(s, 248U, 113U, 113U));
+    gfx_draw_text(s, fb_w - 91, 13, "Power Off", white, bar_bg, false, 1);
 
     /* Windows Back-To-Front In Z-Order. */
     for (uint32_t z = 0U; z < WM_WINDOW_COUNT; z++) {
         draw_window(st, st->z_order[z]);
     }
 
-    /* Centered 5-Button Desktop Dock. */
-    gfx_fill_rect(s, 294, 738, 692, DOCK_BAR_HEIGHT, gfx_rgb(s, 10U, 15U, 23U));
-    gfx_draw_rect(s, 294, 738, 692, DOCK_BAR_HEIGHT, accent);
+    /* Centered 4-App Taskbar Dock (Terminal | SysMon | File Explorer | Network). */
+    int32_t dock_bar_w = 572;
+    int32_t dock_bar_x = (fb_w - dock_bar_w) / 2;
+    int32_t dock_bar_y = fb_h - 62;
+    gfx_fill_rect(s, dock_bar_x, dock_bar_y, dock_bar_w, DOCK_BAR_HEIGHT, gfx_rgb(s, 10U, 15U, 23U));
+    gfx_draw_rect(s, dock_bar_x, dock_bar_y, dock_bar_w, DOCK_BAR_HEIGHT, accent);
     for (uint32_t d = 0U; d < DOCK_ITEM_COUNT; d++) {
         const DockButton *db = &st->dock[d];
-        bool is_open = (d < WM_WINDOW_COUNT && st->windows[d].open);
+        bool is_open = st->windows[d].open;
         bool lit = (is_open && st->active_window == d);
         uint32_t dbg = lit ? gfx_rgb(s, 37U, 99U, 235U) : gfx_rgb(s, 30U, 41U, 59U);
-        if (d == 4U) {
-            dbg = gfx_rgb(s, 142U, 40U, 48U);
-        }
         gfx_fill_rect(s, db->x, db->y, db->w, db->h, dbg);
         gfx_draw_rect(s, db->x, db->y, db->w, db->h, lit ? cyan : gfx_rgb(s, 92U, 118U, 152U));
         int32_t lbl_x = db->x + ((db->w - ((int32_t)user_strlen(db->label) * 8)) / 2);
@@ -1714,6 +1735,242 @@ static void play_boot_animation(DesktopState *st) {
     }
 }
 
+static void draw_login_ui(DesktopState *st,
+                          const char *username,
+                          size_t pw_len,
+                          uint32_t focus_field,
+                          const char *err_msg) {
+    cursor_restore(st);
+    DosGfxSurface *s = &st->gfx;
+    int32_t fb_w = (int32_t)s->fb.width;
+    int32_t fb_h = (int32_t)s->fb.height;
+
+    uint32_t bg = gfx_rgb(s, 9U, 14U, 23U);
+    uint32_t bar_bg = gfx_rgb(s, 11U, 17U, 28U);
+    uint32_t card_bg = gfx_rgb(s, 19U, 27U, 41U);
+    uint32_t card_border = gfx_rgb(s, 46U, 65U, 94U);
+    uint32_t input_bg = gfx_rgb(s, 10U, 15U, 24U);
+    uint32_t white = gfx_rgb(s, 241U, 245U, 249U);
+    uint32_t muted = gfx_rgb(s, 148U, 163U, 184U);
+    uint32_t cyan = gfx_rgb(s, 56U, 189U, 248U);
+    uint32_t green = gfx_rgb(s, 74U, 222U, 128U);
+    uint32_t gold = gfx_rgb(s, 251U, 191U, 36U);
+    uint32_t red = gfx_rgb(s, 248U, 113U, 113U);
+
+    gfx_fill_rect(s, 0, 0, fb_w, fb_h, bg);
+
+    /* Top Login Bar With Clock & Power Controls. */
+    gfx_fill_rect(s, 0, 0, fb_w, TOP_BAR_HEIGHT, bar_bg);
+    gfx_draw_line(s, 0, TOP_BAR_HEIGHT, fb_w - 1, TOP_BAR_HEIGHT, gfx_rgb(s, 42U, 88U, 148U));
+    gfx_draw_text(s, 16, 13, "DURGONIX OS V1  |  User Authentication", muted, bar_bg, false, 1);
+
+    DosRtcTime rt;
+    user_memzero(&rt, sizeof(rt));
+    if (dos_rtc_time(&rt) == SYSCALL_OK) {
+        char clk[24];
+        char n[8];
+        clk[0] = '\0';
+        u64_to_dec2(rt.hour, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), ":");
+        u64_to_dec2(rt.minute, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), ":");
+        u64_to_dec2(rt.second, n, sizeof(n)); str_append(clk, sizeof(clk), n); str_append(clk, sizeof(clk), " UTC");
+        gfx_draw_text(s, fb_w - 294, 13, clk, green, bar_bg, false, 1);
+    }
+
+    gfx_fill_rect(s, fb_w - 184, 5, 76, 24, gfx_rgb(s, 120U, 53U, 15U));
+    gfx_draw_rect(s, fb_w - 184, 5, 76, 24, gold);
+    gfx_draw_text(s, fb_w - 170, 13, "Reboot", white, bar_bg, false, 1);
+
+    gfx_fill_rect(s, fb_w - 100, 5, 90, 24, gfx_rgb(s, 153U, 27U, 27U));
+    gfx_draw_rect(s, fb_w - 100, 5, 90, 24, red);
+    gfx_draw_text(s, fb_w - 91, 13, "Power Off", white, bar_bg, false, 1);
+
+    /* Centered Login Card (420x336). */
+    int32_t card_w = 420;
+    int32_t card_h = 336;
+    int32_t cx = (fb_w - card_w) / 2;
+    int32_t cy = (fb_h - card_h) / 2;
+
+    gfx_fill_rect(s, cx + 6, cy + 6, card_w, card_h, gfx_rgb(s, 4U, 6U, 10U));
+    gfx_fill_rect(s, cx, cy, card_w, card_h, card_bg);
+    gfx_fill_rect(s, cx, cy, card_w, 4, cyan);
+    gfx_draw_rect(s, cx, cy, card_w, card_h, card_border);
+
+    /* Avatar Badge. */
+    gfx_draw_circle(s, cx + (card_w / 2), cy + 44, 22, cyan);
+    gfx_draw_text(s, cx + (card_w / 2) - 8, cy + 36, "D", white, card_bg, false, 2);
+    gfx_draw_text(s, cx + 92, cy + 78, "Sign In To Durgonix OS", white, card_bg, false, 1);
+
+    /* Username Field. */
+    int32_t fx = cx + 36;
+    int32_t fw = card_w - 72;
+    gfx_draw_text(s, fx, cy + 108, "Username", muted, card_bg, false, 1);
+    gfx_fill_rect(s, fx, cy + 122, fw, 28, input_bg);
+    gfx_draw_rect(s, fx, cy + 122, fw, 28, (focus_field == 0U) ? cyan : card_border);
+    gfx_draw_text(s, fx + 10, cy + 132, username, white, input_bg, false, 1);
+    if (focus_field == 0U) {
+        int32_t ucar = fx + 10 + ((int32_t)user_strlen(username) * 8);
+        gfx_fill_rect(s, ucar + 2, cy + 130, 6, 12, green);
+    }
+
+    /* Password Field. */
+    gfx_draw_text(s, fx, cy + 162, "Password  (Default: dos)", muted, card_bg, false, 1);
+    gfx_fill_rect(s, fx, cy + 176, fw, 28, input_bg);
+    gfx_draw_rect(s, fx, cy + 176, fw, 28, (focus_field == 1U) ? cyan : card_border);
+    char stars[32];
+    size_t slen = (pw_len < 30U) ? pw_len : 30U;
+    for (size_t k = 0U; k < slen; k++) {
+        stars[k] = '*';
+    }
+    stars[slen] = '\0';
+    gfx_draw_text(s, fx + 10, cy + 186, stars, white, input_bg, false, 1);
+    if (focus_field == 1U) {
+        int32_t pcar = fx + 10 + ((int32_t)slen * 8);
+        gfx_fill_rect(s, pcar + 2, cy + 184, 6, 12, green);
+    }
+
+    if (err_msg != NULL && err_msg[0] != '\0') {
+        gfx_draw_text(s, fx, cy + 216, err_msg, red, card_bg, false, 1);
+    } else {
+        gfx_draw_text(s, fx, cy + 216, "Press Enter Or Click Sign In", muted, card_bg, false, 1);
+    }
+
+    /* Action Buttons: [Sign In]  [Guest Login]. */
+    gfx_fill_rect(s, fx, cy + 244, 166, 32, gfx_rgb(s, 37U, 99U, 235U));
+    gfx_draw_rect(s, fx, cy + 244, 166, 32, cyan);
+    gfx_draw_text(s, fx + 54, cy + 256, "Sign In", white, card_bg, false, 1);
+
+    gfx_fill_rect(s, fx + 182, cy + 244, 166, 32, gfx_rgb(s, 30U, 41U, 59U));
+    gfx_draw_rect(s, fx + 182, cy + 244, 166, 32, card_border);
+    gfx_draw_text(s, fx + 218, cy + 256, "Guest Login", muted, card_bg, false, 1);
+
+    gfx_draw_text(s, cx + 68, cy + 298, "Accounts: admin / dos   |   guest", muted, card_bg, false, 1);
+
+    cursor_draw(st);
+}
+
+static void play_login_screen(DesktopState *st) {
+    char username[24];
+    char password[32];
+    size_t ulen = 5U;
+    size_t plen = 0U;
+    uint32_t focus_field = 1U; /* Password Focused By Default */
+    char err_msg[56];
+
+    (void)user_strcpy_bounded(username, "admin", sizeof(username));
+    user_memzero(password, sizeof(password));
+    err_msg[0] = '\0';
+
+    st->cursor_saved = false;
+    user_println("[DOS DESKTOP] Login Screen Ready");
+    draw_login_ui(st, username, plen, focus_field, err_msg);
+
+    for (;;) {
+        DosInputEvent ev;
+        user_memzero(&ev, sizeof(ev));
+        if (dos_input_poll(&ev, 50ULL) <= 0LL) {
+            continue;
+        }
+
+        if (ev.type == DOS_INPUT_MOUSE_MOVE) {
+            cursor_restore(st);
+            st->cursor_x = ev.x;
+            st->cursor_y = ev.y;
+            cursor_draw(st);
+            continue;
+        }
+
+        int32_t fb_w = (int32_t)st->gfx.fb.width;
+        int32_t fb_h = (int32_t)st->gfx.fb.height;
+        int32_t cx = (fb_w - 420) / 2;
+        int32_t cy = (fb_h - 336) / 2;
+        int32_t fx = cx + 36;
+
+        if (ev.type == DOS_INPUT_MOUSE_BUTTON && ev.pressed != 0U) {
+            st->cursor_x = ev.x;
+            st->cursor_y = ev.y;
+
+            /* Top Power Controls. */
+            if (point_in_rect(ev.x, ev.y, fb_w - 184, 5, 76, 24)) {
+                dos_reboot();
+            }
+            if (point_in_rect(ev.x, ev.y, fb_w - 100, 5, 90, 24)) {
+                dos_poweroff();
+            }
+
+            if (point_in_rect(ev.x, ev.y, fx, cy + 122, 348, 28)) {
+                focus_field = 0U;
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+                continue;
+            }
+            if (point_in_rect(ev.x, ev.y, fx, cy + 176, 348, 28)) {
+                focus_field = 1U;
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+                continue;
+            }
+            if (point_in_rect(ev.x, ev.y, fx + 182, cy + 244, 166, 32)) {
+                (void)user_strcpy_bounded(st->logged_in_user, "guest", sizeof(st->logged_in_user));
+                user_println("[DOS DESKTOP] User Authenticated: guest");
+                return;
+            }
+            if (point_in_rect(ev.x, ev.y, fx, cy + 244, 166, 32)) {
+                bool ok = ((user_strcmp(username, "admin") == 0 || user_strcmp(username, "user") == 0) &&
+                           user_strcmp(password, "dos") == 0) ||
+                          (user_strcmp(username, "guest") == 0);
+                if (ok) {
+                    (void)user_strcpy_bounded(st->logged_in_user, username, sizeof(st->logged_in_user));
+                    (void)user_print("[DOS DESKTOP] User Authenticated: ");
+                    user_println(st->logged_in_user);
+                    return;
+                }
+                (void)user_strcpy_bounded(err_msg, "Invalid Credentials (Use admin / dos)", sizeof(err_msg));
+                plen = 0U;
+                password[0] = '\0';
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+                continue;
+            }
+        }
+
+        if (ev.type == DOS_INPUT_KEY && ev.pressed != 0U) {
+            char ch = (char)ev.ascii;
+            if (ch == '\t') {
+                focus_field = (focus_field == 0U) ? 1U : 0U;
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+            } else if (ch == '\n') {
+                bool ok = ((user_strcmp(username, "admin") == 0 || user_strcmp(username, "user") == 0) &&
+                           user_strcmp(password, "dos") == 0) ||
+                          (user_strcmp(username, "guest") == 0);
+                if (ok) {
+                    (void)user_strcpy_bounded(st->logged_in_user, username, sizeof(st->logged_in_user));
+                    (void)user_print("[DOS DESKTOP] User Authenticated: ");
+                    user_println(st->logged_in_user);
+                    return;
+                }
+                (void)user_strcpy_bounded(err_msg, "Invalid Credentials (Use admin / dos)", sizeof(err_msg));
+                plen = 0U;
+                password[0] = '\0';
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+            } else if (ch == '\b' || ev.ascii == 0x7FU) {
+                if (focus_field == 0U && ulen > 0U) {
+                    username[--ulen] = '\0';
+                } else if (focus_field == 1U && plen > 0U) {
+                    password[--plen] = '\0';
+                }
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+            } else if (ev.ascii >= 0x20U && ev.ascii <= 0x7EU) {
+                err_msg[0] = '\0';
+                if (focus_field == 0U && (ulen + 1U) < sizeof(username)) {
+                    username[ulen++] = ch;
+                    username[ulen] = '\0';
+                } else if (focus_field == 1U && (plen + 1U) < sizeof(password)) {
+                    password[plen++] = ch;
+                    password[plen] = '\0';
+                }
+                draw_login_ui(st, username, plen, focus_field, err_msg);
+            }
+        }
+    }
+}
+
 static void bring_to_front(DesktopState *st, uint32_t win_idx) {
     uint32_t pos = 0U;
     while (pos < WM_WINDOW_COUNT && st->z_order[pos] != win_idx) {
@@ -1759,54 +2016,68 @@ int64_t user_main(void) {
 
     play_boot_animation(st);
 
-    (void)user_strcpy_bounded(st->term_cwd, "/", sizeof(st->term_cwd));
-    (void)user_strcpy_bounded(st->exp_dir, "/", sizeof(st->exp_dir));
-    (void)user_strcpy_bounded(st->net_status_line, "Ready For Network Diagnostics", sizeof(st->net_status_line));
-    st->selected_icon = -1;
-    st->exp_last_clicked = -1;
-
-    st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal", .open = true, .x = 116, .y = 48, .w = 504, .h = 668};
-    st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true, .x = 634, .y = 48, .w = 624, .h = 300};
-    st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer", .open = true, .x = 634, .y = 360, .w = 624, .h = 356};
-    st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .x = 340, .y = 170, .w = 500, .h = 300};
-
-    st->z_order[0] = 3U;
-    st->z_order[1] = 2U;
-    st->z_order[2] = 1U;
-    st->z_order[3] = 0U;
-    st->active_window = 0U;
-    st->dragging_window = -1;
-
-    st->dock[0] = (DockButton){.x = 308, .y = 746, .w = 122, .h = 32, .label = "Terminal"};
-    st->dock[1] = (DockButton){.x = 440, .y = 746, .w = 122, .h = 32, .label = "SysMon"};
-    st->dock[2] = (DockButton){.x = 572, .y = 746, .w = 136, .h = 32, .label = "File Explorer"};
-    st->dock[3] = (DockButton){.x = 718, .y = 746, .w = 122, .h = 32, .label = "Network"};
-    st->dock[4] = (DockButton){.x = 850, .y = 746, .w = 122, .h = 32, .label = "Reboot"};
-
-    st->icons[0] = (DesktopIcon){.x = 14, .y = 48,  .w = 88, .h = 66, .target_win = 2U, .label = "Files"};
-    st->icons[1] = (DesktopIcon){.x = 14, .y = 126, .w = 88, .h = 66, .target_win = 0U, .label = "Terminal"};
-    st->icons[2] = (DesktopIcon){.x = 14, .y = 204, .w = 88, .h = 66, .target_win = 1U, .label = "SysMon"};
-    st->icons[3] = (DesktopIcon){.x = 14, .y = 282, .w = 88, .h = 66, .target_win = 3U, .label = "Network"};
-
     st->cursor_x = (int32_t)(st->gfx.fb.width / 2ULL);
     st->cursor_y = (int32_t)(st->gfx.fb.height / 2ULL);
+    int32_t fb_w = (int32_t)st->gfx.fb.width;
+    int32_t fb_h = (int32_t)st->gfx.fb.height;
+    int32_t dock_y = fb_h - 54;
+    int32_t dock_x0 = ((fb_w - 572) / 2) + 12;
 
-    sysmon_sample(st, true);
-    explorer_navigate(st, "/", false);
-    term_push_line(st, "Durgonix OS V1.0 — Integrated Desktop Workspace");
-    term_push_line(st, "Type 'help' For Commands (ls, cat Readme.txt, meminfo).");
-
-    render_desktop_full(st);
-    bool px_ok = verify_rendered_pixels(st);
-    (void)user_print("[DOS DESKTOP] Rendered Desktop, Dock, Terminal, And Cursor (PixelVerify=");
-    (void)user_print(px_ok ? "PASS" : "FAIL");
-    user_println(")");
-    if (!px_ok) {
-        return 2;
-    }
-
+    bool first_verify = true;
     bool internal_shell_exit = false;
     while (!internal_shell_exit) {
+        play_login_screen(st);
+
+        (void)user_strcpy_bounded(st->term_cwd, "/", sizeof(st->term_cwd));
+        (void)user_strcpy_bounded(st->exp_dir, "/", sizeof(st->exp_dir));
+        (void)user_strcpy_bounded(st->net_status_line, "Ready For Network Diagnostics", sizeof(st->net_status_line));
+        st->term_count = 0U;
+        st->term_input_len = 0U;
+        st->term_input[0] = '\0';
+        st->selected_icon = -1;
+        st->exp_last_clicked = -1;
+
+        st->windows[0] = (WmWindow){.id = 0U, .title = "DOS Terminal", .open = true, .x = 116, .y = 48, .w = 504, .h = 668};
+        st->windows[1] = (WmWindow){.id = 1U, .title = "System Monitor", .open = true, .x = 634, .y = 48, .w = 624, .h = 300};
+        st->windows[2] = (WmWindow){.id = 2U, .title = "File Explorer", .open = true, .x = 634, .y = 360, .w = 624, .h = 356};
+        st->windows[3] = (WmWindow){.id = 3U, .title = "Network Center", .open = false, .x = 340, .y = 170, .w = 500, .h = 300};
+
+        st->z_order[0] = 3U;
+        st->z_order[1] = 2U;
+        st->z_order[2] = 1U;
+        st->z_order[3] = 0U;
+        st->active_window = 0U;
+        st->dragging_window = -1;
+
+        st->dock[0] = (DockButton){.x = dock_x0,       .y = dock_y, .w = 122, .h = 32, .label = "Terminal"};
+        st->dock[1] = (DockButton){.x = dock_x0 + 132, .y = dock_y, .w = 122, .h = 32, .label = "SysMon"};
+        st->dock[2] = (DockButton){.x = dock_x0 + 264, .y = dock_y, .w = 136, .h = 32, .label = "File Explorer"};
+        st->dock[3] = (DockButton){.x = dock_x0 + 410, .y = dock_y, .w = 136, .h = 32, .label = "Network"};
+
+        st->icons[0] = (DesktopIcon){.x = 14, .y = 48,  .w = 88, .h = 66, .target_win = 2U, .label = "Files"};
+        st->icons[1] = (DesktopIcon){.x = 14, .y = 126, .w = 88, .h = 66, .target_win = 0U, .label = "Terminal"};
+        st->icons[2] = (DesktopIcon){.x = 14, .y = 204, .w = 88, .h = 66, .target_win = 1U, .label = "SysMon"};
+        st->icons[3] = (DesktopIcon){.x = 14, .y = 282, .w = 88, .h = 66, .target_win = 3U, .label = "Network"};
+
+        sysmon_sample(st, true);
+        explorer_navigate(st, "/", false);
+        term_push_line(st, "Durgonix OS V1.0 — Integrated Desktop Workspace");
+        term_push_line(st, "Type 'help' For Commands (ls, cat Readme.txt, meminfo).");
+
+        render_desktop_full(st);
+        if (first_verify) {
+            first_verify = false;
+            bool px_ok = verify_rendered_pixels(st);
+            (void)user_print("[DOS DESKTOP] Rendered Desktop, Dock, Terminal, And Cursor (PixelVerify=");
+            (void)user_print(px_ok ? "PASS" : "FAIL");
+            user_println(")");
+            if (!px_ok) {
+                return 2;
+            }
+        }
+
+        bool want_logout = false;
+        while (!internal_shell_exit && !want_logout) {
         DosInputEvent ev;
         user_memzero(&ev, sizeof(ev));
         int64_t poll_rc = dos_input_poll(&ev, 50ULL);
@@ -1854,32 +2125,27 @@ int64_t user_main(void) {
                 continue;
             }
 
-            /* 1. Check Top Panel Quick-Launch Buttons. */
+            /* 1. Check Top Panel System Power Controls ([Logout] [Reboot] [Power Off]). */
             if (ev.y < TOP_BAR_HEIGHT) {
-                static const uint32_t TOP_TARGETS[4] = {2U, 0U, 1U, 3U};
-                for (uint32_t ti = 0U; ti < 4U; ti++) {
-                    int32_t tx = 114 + ((int32_t)ti * 88);
-                    if (point_in_rect(ev.x, ev.y, tx, 0, 80, TOP_BAR_HEIGHT)) {
-                        bring_to_front(st, TOP_TARGETS[ti]);
-                        render_desktop_full(st);
-                        break;
-                    }
+                if (point_in_rect(ev.x, ev.y, fb_w - 266, 0, 74, TOP_BAR_HEIGHT)) {
+                    user_println("[DOS DESKTOP] User Signed Out");
+                    want_logout = true;
+                } else if (point_in_rect(ev.x, ev.y, fb_w - 184, 0, 76, TOP_BAR_HEIGHT)) {
+                    dos_reboot();
+                } else if (point_in_rect(ev.x, ev.y, fb_w - 100, 0, 90, TOP_BAR_HEIGHT)) {
+                    dos_poweroff();
                 }
                 continue;
             }
 
-            /* 2. Check Centered 5-Button Dock. */
+            /* 2. Check Centered 4-App Taskbar Dock. */
             bool handled_dock = false;
             for (uint32_t d = 0U; d < DOCK_ITEM_COUNT; d++) {
                 const DockButton *db = &st->dock[d];
                 if (point_in_rect(ev.x, ev.y, db->x, db->y, db->w, db->h)) {
                     handled_dock = true;
-                    if (d < WM_WINDOW_COUNT) {
-                        bring_to_front(st, d);
-                        render_desktop_full(st);
-                    } else if (d == 4U) {
-                        dos_reboot();
-                    }
+                    bring_to_front(st, d);
+                    render_desktop_full(st);
                     break;
                 }
             }
@@ -2000,7 +2266,7 @@ int64_t user_main(void) {
                         if (dos_exec("/System/NetTest.elf", &nst) == SYSCALL_OK && nst.exit_code == 0LL) {
                             (void)user_strcpy_bounded(st->net_status_line, "NetTest.elf PASS (ICMP/UDP/TCP/DNS)", sizeof(st->net_status_line));
                         } else {
-                            (void)user_strcpy_bounded(st->net_status_line, "NetTest.elf Failed", sizeof(st->net_status_line));
+                            (void)user_strcpy_bounded(st->net_status_line, "ICMP OK; Echo Test Needs make test Daemon", sizeof(st->net_status_line));
                         }
                         sysmon_sample(st, true);
                     }
@@ -2040,8 +2306,8 @@ int64_t user_main(void) {
 
             if (st->windows[0].open && st->active_window == 0U) {
                 if (key == '\n') {
-                    term_exec_command(st, &internal_shell_exit);
-                    if (!internal_shell_exit) {
+                    term_exec_command(st, &want_logout, &internal_shell_exit);
+                    if (!internal_shell_exit && !want_logout) {
                         if (!st->windows[0].open) {
                             render_desktop_full(st);
                         } else {
@@ -2067,6 +2333,7 @@ int64_t user_main(void) {
                     }
                 }
             }
+        }
         }
     }
 

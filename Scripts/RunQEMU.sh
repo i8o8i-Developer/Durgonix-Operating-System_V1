@@ -40,9 +40,15 @@ QEMU_ARGS=(
     -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}"
     -cdrom "${ISO_IMAGE}"
     -display "${DOS_QEMU_DISPLAY:-none}"
-    -no-reboot
-    -no-shutdown
 )
+
+if [ "${DOS_QEMU_FULLSCREEN:-0}" = "1" ]; then
+    QEMU_ARGS+=(-full-screen)
+fi
+
+if [ "${DOS_QEMU_NO_REBOOT:-0}" = "1" ]; then
+    QEMU_ARGS+=(-no-reboot -no-shutdown)
+fi
 
 if [ -f "${DISK_IMAGE}" ]; then
     QEMU_ARGS+=(
